@@ -1,6 +1,6 @@
 {
   "name": "claystudio",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "ClayStudio – build 3D models with the simple Clay language, Blender-style editing, and a Claude connection (MCP)",
   "main": "electron/main.js",
   "scripts": {
@@ -58,7 +58,7 @@
       {
         "ext": "clay",
         "name": "Clay-Modell",
-        "description": "ClayStudio 3D-Modell"
+        "description": "ClayStudio 3D model"
       }
     ],
     "win": {

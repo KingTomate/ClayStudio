@@ -1,5 +1,5 @@
-// ClayStudio – Editor, 3D-Ansicht im Blender-Stil und Verbindung zu Claude.
-// Wird mit esbuild zu app.bundle.js gebaut:  npm run build
+// ClayStudio – editor, Blender-style 3D view and connection to Claude.
+// Built with esbuild into app.bundle.js:  npm run build
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -17,7 +17,7 @@ import fontData from './fonts/droid_sans_bold.typeface.json';
 const Clay = window.Clay;
 const CLAY_EXAMPLES = window.CLAY_EXAMPLES;
 const CLAY_TEMPLATES = window.CLAY_TEMPLATES || [];
-// Im Desktop-Programm (Electron) gibt es echte Datei-Dialoge und die Claude-Verbindung
+// In the desktop app (Electron) there are real file dialogs and the Claude connection
 const desktop = window.claystudio || null;
 
 const $ = (id) => document.getElementById(id);
@@ -34,14 +34,14 @@ const DEG = Math.PI / 180;
 
 if (desktop) document.body.classList.add('desktop');
 
-// Zahlen schön für den Code: 1.50000001 -> 1.5,  -0 -> 0
+// Nice numbers for the code: 1.50000001 -> 1.5,  -0 -> 0
 const fmt = (v) => {
   const r = Math.round(v * 1000) / 1000;
   return String(Object.is(r, -0) ? 0 : r);
 };
 
 // ============================================================================
-// 3D-Szene
+// 3D scene
 // ============================================================================
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -63,7 +63,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.55;
 
-// Zwei Kameras wie in Blender: Perspektive und Orthografisch (Taste 5)
+// Two cameras like in Blender: perspective and orthographic (key 5)
 const perspCam = new THREE.PerspectiveCamera(45, 1, 0.05, 2000);
 perspCam.position.set(8, 6, 10);
 const orthoCam = new THREE.OrthographicCamera(-5, 5, 5, -5, -1000, 1000);
@@ -84,7 +84,7 @@ sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
 
-// Boden-Raster mit roter X- und grüner Z-Achse
+// Ground grid with red X and green Z axis
 const grid = new THREE.Group();
 grid.add(new THREE.GridHelper(60, 60, 0x575757, 0x4a4a4a));
 const axisLine = (a, b, color) => new THREE.Line(
@@ -105,15 +105,15 @@ shadowCatcher.position.y = -0.03;
 scene.add(shadowCatcher);
 
 const modelRoot = new THREE.Group();
-modelRoot.name = 'Modell';
+modelRoot.name = 'Model';
 scene.add(modelRoot);
 
-// Pfeile zum Verschieben / Drehen / Skalieren
+// Gizmo for move / rotate / scale
 const gizmo = new TransformControls(camera, canvas);
 gizmo.setSize(0.9);
 scene.add(gizmo.getHelper());
 
-// Achsen-Würfel oben rechts (klickbar)
+// Axis gizmo top right (clickable)
 const viewHelper = new ViewHelper(camera, canvas);
 viewHelper.location = { top: 8, right: 8, bottom: null, left: null };
 viewHelper.center = controls.target;
@@ -156,7 +156,7 @@ renderer.setAnimationLoop(() => {
 });
 
 // ============================================================================
-// Formen bauen
+// Building shapes
 // ============================================================================
 
 const OPEN_SHAPES = new Set(['plane', 'lathe', 'pipe']);
@@ -203,7 +203,7 @@ function makeGeometry(n) {
       return new THREE.TubeGeometry(curve, steps, d.radius, d.segments || 16, false);
     }
   }
-  throw new Error('Unbekannte Form ' + n.shape);
+  throw new Error('Unknown shape ' + n.shape);
 }
 
 const materialCache = new Map();
@@ -234,9 +234,9 @@ function setupMesh(mesh, castShadow = true) {
   return mesh;
 }
 
-// Kopiert die Form eines Meshes mit seiner Lage fest in neue Punkte.
-// Bei Spiegelungen wird die Reihenfolge der Dreiecks-Ecken umgedreht,
-// damit die Außenseite außen bleibt.
+// Bakes a mesh's shape with its transform into new points.
+// For mirrors the triangle winding order is flipped
+// so the outside stays outside.
 function bakedGeometry(mesh, matrix) {
   const g = mesh.geometry.clone();
   g.applyMatrix4(matrix);
@@ -268,7 +268,7 @@ function meshesOf(obj) {
   return list;
 }
 
-// --- Spiegeln ---------------------------------------------------------------
+// --- Mirror -----------------------------------------------------------------
 
 function mirroredCopy(inner, sx, sy, sz) {
   const copy = new THREE.Group();
@@ -277,7 +277,7 @@ function mirroredCopy(inner, sx, sy, sz) {
     const g = bakedGeometry(mesh, m.clone().multiply(mesh.matrixWorld));
     const c = setupMesh(new THREE.Mesh(g, mesh.material), mesh.castShadow);
     c.userData.line = mesh.userData.line;
-    // Klick auf die Spiegel-Kopie wählt das Original aus
+    // Clicking the mirrored copy selects the original
     let a = mesh;
     while (a && a.userData.path == null) a = a.parent;
     c.userData.pickAs = a ? a.userData.path : null;
@@ -294,7 +294,7 @@ evaluator.useGroups = true;
 evaluator.attributes = ['position', 'normal'];
 const CSG_OPS = { union: ADDITION, subtract: SUBTRACTION, intersect: INTERSECTION };
 
-// CSG-Ergebnisse werden zwischengespeichert, damit das Tippen flüssig bleibt
+// CSG results are cached so typing stays smooth
 let csgCache = new Map();
 let csgCacheNext = new Map();
 const cacheKey = (n) => JSON.stringify(n, (k, v) => (k === 'line' ? undefined : v));
@@ -333,10 +333,10 @@ function buildCsg(n) {
   return mesh;
 }
 
-// --- Alles zusammen ---------------------------------------------------------
+// --- Putting it together -----------------------------------------------------
 
-// Jedes Objekt bekommt einen "Pfad" (z.B. "2/0/3"), damit es nach dem
-// Neubauen wiedergefunden wird.
+// Every object gets a "path" (e.g. "2/0/3") so it can be found again
+// after a rebuild.
 let buildingMap = new Map();
 let objByPath = new Map();
 
@@ -345,15 +345,15 @@ function buildNode(n, path) {
   let obj;
   if (n.type === 'group') {
     obj = new THREE.Group();
-    obj.name = n.name || 'Gruppe';
+    obj.name = n.name || 'Group';
     n.children.forEach((c, i) => obj.add(buildNode(c, sub(i))));
   } else if (n.type === 'mirror') {
     obj = new THREE.Group();
-    obj.name = 'Spiegelung';
+    obj.name = 'Mirror';
     const inner = new THREE.Group();
     n.children.forEach((c, i) => inner.add(buildNode(c, sub(i))));
     obj.add(inner);
-    // Alle Kombinationen der Achsen: bei "mirror x z" also x, z und xz
+    // All axis combinations: for "mirror x z" that is x, z and xz
     const axes = [0, 1, 2].filter((i) => n.axes[i]);
     for (let mask = 1; mask < 1 << axes.length; mask++) {
       const s = [1, 1, 1];
@@ -364,7 +364,7 @@ function buildNode(n, path) {
     try {
       obj = buildCsg(n);
     } catch (e) {
-      throw new Clay.ClayError(`"${n.op}" hat nicht geklappt: ${e.message}`, n.line);
+      throw new Clay.ClayError(`"${n.op}" didn't work: ${e.message}`, n.line);
     }
   } else {
     obj = new THREE.Mesh(makeGeometry(n), makeMaterial(n.color, n.material, n.opacity, OPEN_SHAPES.has(n.shape)));
@@ -403,7 +403,7 @@ function updateLightForModel() {
 }
 
 // ============================================================================
-// Kamera: Zentrieren, Ansichten, Perspektive
+// Camera: framing, views, perspective
 // ============================================================================
 
 function visibleBox(obj) {
@@ -478,7 +478,7 @@ function setView(name, opposite = false) {
   const dist = camera.position.distanceTo(controls.target) || 10;
   camera.position.copy(controls.target).addScaledVector(dir, dist);
   camera.lookAt(controls.target);
-  // Wie Blender: Vorne/Rechts/Oben automatisch ohne Perspektive
+  // Like Blender: front/right/top automatically without perspective
   setOrtho(name !== 'iso');
   autoOrtho = name !== 'iso';
   controls.update();
@@ -486,7 +486,7 @@ function setView(name, opposite = false) {
 }
 
 // ============================================================================
-// Darstellung: Material, Einfarbig, Draht, Röntgen (Taste Z)
+// Shading: material, solid, wireframe, X-ray (key Z)
 // ============================================================================
 
 const SHADE_MATS = {
@@ -509,7 +509,7 @@ function applyShading() {
 function setShading(s) { shading = s; applyShading(); }
 
 // ============================================================================
-// Code ausführen
+// Running the code
 // ============================================================================
 
 let errorLine = null;
@@ -522,8 +522,8 @@ function showError(e) {
   errorLine = e.line || null;
   lastError = { line: e.line || null, message: e.message };
   statusEl.className = 'error';
-  statusEl.textContent = (e.line ? `Zeile ${e.line}: ` : '') + e.message;
-  statusEl.title = e.line ? 'Klicken, um zur Zeile zu springen' : '';
+  statusEl.textContent = (e.line ? `Line ${e.line}: ` : '') + e.message;
+  statusEl.title = e.line ? 'Click to jump to the line' : '';
   renderHighlight();
 }
 
@@ -553,10 +553,10 @@ function rebuild() {
     result.nodes.forEach((n, i) => newRoot.add(buildNode(n, String(i))));
   } catch (e) {
     disposeTree(newRoot);
-    showError(e.line ? e : { message: 'Fehler beim Bauen: ' + e.message });
+    showError(e.line ? e : { message: 'Error while building: ' + e.message });
     return false;
   }
-  // Nicht mehr gebrauchte CSG-Ergebnisse freigeben
+  // Free CSG results that are no longer needed
   for (const [k, v] of csgCache) if (!csgCacheNext.has(k)) v.geometry.dispose();
   csgCache = csgCacheNext;
 
@@ -573,10 +573,10 @@ function rebuild() {
   applyHidden();
   updateLightForModel();
   statusEl.className = 'ok';
-  statusEl.textContent = 'Alles gut';
+  statusEl.textContent = 'All good';
   statusEl.title = '';
   const ms = Math.round(performance.now() - t0);
-  statsEl.textContent = `${result.shapes} ${result.shapes === 1 ? 'Form' : 'Formen'} · ${ms} ms`;
+  statsEl.textContent = `${result.shapes} ${result.shapes === 1 ? 'shape' : 'shapes'} · ${ms} ms`;
   restoreSelection();
   renderTree();
   renderHighlight();
@@ -596,7 +596,7 @@ function rebuildNow() {
 statusEl.addEventListener('click', () => { if (errorLine) goToLine(errorLine); });
 
 // ============================================================================
-// Editor mit Farben
+// Editor with syntax colors
 // ============================================================================
 
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -683,7 +683,7 @@ codeEl.addEventListener('scroll', syncScroll);
 codeEl.addEventListener('input', () => { selectedLine = null; setDirty(true); renderHighlight(); scheduleRun(); });
 
 function insertText(text) {
-  // execCommand behält die Rückgängig-Funktion (Strg+Z)
+  // execCommand keeps undo working (Ctrl+Z)
   if (!document.execCommand('insertText', false, text)) {
     codeEl.setRangeText(text, codeEl.selectionStart, codeEl.selectionEnd, 'end');
     codeEl.dispatchEvent(new Event('input'));
@@ -758,7 +758,7 @@ function goToLine(n) {
 
 const codeLine = (n) => codeEl.value.split('\n')[n - 1] ?? '';
 
-// Ändert den Code so, dass Strg+Z funktioniert, und baut sofort neu
+// Changes the code so Ctrl+Z works, and rebuilds right away
 function applyEdit(start, end, text) {
   const back = document.activeElement;
   const top = codeEl.scrollTop;
@@ -789,34 +789,34 @@ function undoRedo(redo) {
 }
 
 // ============================================================================
-// Auswahl, Verschieben, Bearbeiten
+// Selecting, moving, editing
 // ============================================================================
 
 const SHAPE_NAMES = {
-  cube: 'Würfel', box: 'Quader', sphere: 'Kugel', cylinder: 'Zylinder', cone: 'Kegel', pyramid: 'Pyramide',
-  torus: 'Ring', capsule: 'Kapsel', plane: 'Fläche', gem: 'Edelstein', text: 'Text', lathe: 'Drehform',
-  extrude: 'Profil', pipe: 'Rohr',
+  cube: 'Cube', box: 'Box', sphere: 'Sphere', cylinder: 'Cylinder', cone: 'Cone', pyramid: 'Pyramid',
+  torus: 'Torus', capsule: 'Capsule', plane: 'Plane', gem: 'Gem', text: 'Text', lathe: 'Lathe',
+  extrude: 'Extrude', pipe: 'Pipe',
 };
 const SHAPE_ICONS = {
   cube: '■', box: '▬', sphere: '●', cylinder: '▮', cone: '▲', pyramid: '◭', torus: '◎', capsule: '⬭',
   plane: '▭', gem: '◆', text: 'T', lathe: '⚱', extrude: '★', pipe: '〰',
 };
 const PROP_NAMES = {
-  width: 'Breite', height: 'Höhe', depth: 'Tiefe', radius: 'Radius', tube: 'Dicke', top: 'Radius oben',
-  segments: 'Unterteilung', round: 'Rundung',
+  width: 'Width', height: 'Height', depth: 'Depth', radius: 'Radius', tube: 'Tube', top: 'Top radius',
+  segments: 'Segments', round: 'Rounding',
 };
-const MATERIAL_NAMES = { normal: 'Normal', matte: 'Matt', shiny: 'Glänzend', metal: 'Metall', glass: 'Glas', glow: 'Leuchtend' };
+const MATERIAL_NAMES = { normal: 'Normal', matte: 'Matte', shiny: 'Shiny', metal: 'Metal', glass: 'Glass', glow: 'Glow' };
 
 function nodeLabel(n) {
   if (n.type === 'group') {
-    if (n.name === 'array') return ['⁂', 'Kopien (array)'];
-    if (/^Kopie \d+$/.test(n.name || '')) return ['▫', n.name];
-    return ['▣', n.name || 'Gruppe'];
+    if (n.name === 'array') return ['⁂', 'Copies (array)'];
+    if (/^Copy \d+$/.test(n.name || '')) return ['▫', n.name];
+    return ['▣', n.name || 'Group'];
   }
-  if (n.type === 'csg') return [{ union: '⊕', subtract: '⊖', intersect: '⊗' }[n.op], { union: 'Verschmelzen', subtract: 'Abziehen', intersect: 'Schnittmenge' }[n.op]];
-  if (n.type === 'mirror') return ['⇋', 'Spiegeln ' + ['x', 'y', 'z'].filter((_, i) => n.axes[i]).join(' ')];
+  if (n.type === 'csg') return [{ union: '⊕', subtract: '⊖', intersect: '⊗' }[n.op], { union: 'Union', subtract: 'Subtract', intersect: 'Intersect' }[n.op]];
+  if (n.type === 'mirror') return ['⇋', 'Mirror ' + ['x', 'y', 'z'].filter((_, i) => n.axes[i]).join(' ')];
   const name = SHAPE_NAMES[n.shape] || n.shape;
-  return [SHAPE_ICONS[n.shape] || '■', n.shape === 'text' ? `${name} „${n.text}“` : name];
+  return [SHAPE_ICONS[n.shape] || '■', n.shape === 'text' ? `${name} "${n.text}"` : name];
 }
 
 let selPath = null;
@@ -829,14 +829,14 @@ const hiddenPaths = new Set();
 const selObj = () => (selPath == null ? null : objByPath.get(selPath) || null);
 const selNode = () => selObj()?.userData.node || null;
 
-// Warum kann man dieses Objekt nicht direkt bearbeiten? (null = man kann)
+// Why can't this object be edited directly? (null = it can)
 function editReason(n) {
-  if (!n) return 'Nichts ausgewählt.';
-  if (n.type === 'csg' || n.type === 'mirror' || n.name === 'array' || /^Kopie \d+$/.test(n.name || '')) {
-    return 'Dieser Block wird im Code bearbeitet. Tipp: Pack ihn in eine group, dann kannst du die Gruppe verschieben.';
+  if (!n) return 'Nothing selected.';
+  if (n.type === 'csg' || n.type === 'mirror' || n.name === 'array' || /^Copy \d+$/.test(n.name || '')) {
+    return 'This block is edited in the code. Tip: put it in a group, then you can move the group.';
   }
   if ((lineUses.get(n.line) || 0) > 1) {
-    return 'Dieses Objekt entsteht mehrmals aus derselben Zeile (repeat, array oder define). Ändere es im Code – oder wähle mit Alt+Klick die ganze Gruppe.';
+    return 'This object is created several times from the same line (repeat, array or define). Change it in the code – or Alt+click to select the whole group.';
   }
   return null;
 }
@@ -847,7 +847,7 @@ function setProps(lineNo, changes) {
   let text = codeLine(lineNo);
   for (const [prop, vals] of Object.entries(changes)) {
     if (!Clay.lineProp.editable(text, prop)) {
-      flash(`"${prop}" wird in Zeile ${lineNo} ausgerechnet – ändere es dort im Code.`);
+      flash(`"${prop}" is computed in line ${lineNo} – change it there in the code.`);
       return false;
     }
     text = Clay.lineProp.set(text, prop, vals);
@@ -873,7 +873,7 @@ function select(path, opts = {}) {
     selectionBox = new THREE.BoxHelper(obj, 0xf0a040);
     scene.add(selectionBox);
     selectedLine = obj.userData.node.line;
-    // Eltern im Outliner aufklappen
+    // Expand parents in the outliner
     const parts = path.split('/');
     for (let i = 1; i < parts.length; i++) expanded.add(parts.slice(0, i).join('/'));
     if (opts.scroll !== false) scrollToLine(selectedLine);
@@ -890,7 +890,7 @@ function attachGizmo(quiet) {
   const n = obj.userData.node;
   const prop = { translate: 'at', rotate: 'rotate', scale: 'scale' }[tool];
   if (!canEditProp(n, prop)) {
-    if (!quiet) flash(editReason(n) || `"${prop}" wird in Zeile ${n.line} ausgerechnet – ändere es im Code.`);
+    if (!quiet) flash(editReason(n) || `"${prop}" is computed in line ${n.line} – change it in the code.`);
     return;
   }
   gizmo.setMode(tool);
@@ -929,7 +929,7 @@ function restoreSelection() {
 }
 let lastSelKind = {};
 
-// Nach dem Ziehen mit den Pfeilen: neue Werte in den Code schreiben
+// After dragging the gizmo: write the new values into the code
 function commitTransform() {
   const obj = selObj();
   if (!obj) return;
@@ -959,7 +959,7 @@ gizmo.addEventListener('objectChange', () => {
   updatePropsLive();
 });
 
-// Rechnet den Bereich eines Blocks aus (Zeile mit "group" bis zum passenden "end")
+// Finds the range of a block (line with "group" up to its matching "end")
 function firstWordOf(text) {
   const ci = Clay.commentIndex(text);
   const t = (ci < 0 ? text : text.slice(0, ci)).trim();
@@ -980,7 +980,7 @@ function blockRange(lineNo) {
 
 function duplicateSelected() {
   const n = selNode();
-  if (!n) return flash('Erst ein Objekt anklicken.');
+  if (!n) return flash('Click an object first.');
   const why = editReason(n);
   if (why) return flash(why);
   const [from, to] = blockRange(n.line);
@@ -993,7 +993,7 @@ function duplicateSelected() {
   const [, end] = lineOffset(to);
   pendingSelectLine = to + 1;
   applyEdit(end, end, '\n' + lines.join('\n'));
-  flash('Dupliziert – mit G kannst du es verschieben.');
+  flash('Duplicated – press G to move it.');
 }
 
 function deleteSelected() {
@@ -1005,11 +1005,11 @@ function deleteSelected() {
   const v = codeEl.value;
   let [start] = lineOffset(from);
   let [, end] = lineOffset(to);
-  if (end < v.length) end += 1; // Zeilenumbruch mitnehmen
+  if (end < v.length) end += 1; // include the line break
   else if (start > 0) start -= 1;
   selPath = null;
   applyEdit(start, end, '');
-  flash('Gelöscht – Strg+Z holt es zurück.');
+  flash('Deleted – Ctrl+Z brings it back.');
 }
 
 function toggleHide() {
@@ -1030,12 +1030,12 @@ function addTemplate(t) {
   const code = t.code.replace(/\{x\}/g, x).replace(/\{z\}/g, z);
   const v = codeEl.value;
   const prefix = !v.length || v.endsWith('\n\n') ? '' : v.endsWith('\n') ? '\n' : '\n\n';
-  // ausgewählt wird die Zeile nach dem Kommentar
+  // the line after the comment gets selected
   pendingSelectLine = (v + prefix).split('\n').length + 1;
   applyEdit(v.length, v.length, prefix + `// ${t.name}\n` + code + '\n');
 }
 
-// --- Klicken im 3D-Bild -------------------------------------------------------
+// --- Clicking in the 3D view -------------------------------------------------
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -1066,7 +1066,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   lastMouse = { x: e.clientX, y: e.clientY };
-  // Wie Blender: beim Drehen der Ansicht zurück zur Perspektive
+  // Like Blender: orbiting the view switches back to perspective
   if (downAt && (e.buttons & 1) && autoOrtho && !gizmoHit && camera === orthoCam
       && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) {
     setOrtho(false);
@@ -1085,7 +1085,7 @@ canvas.addEventListener('pointerup', (e) => {
 });
 
 // ============================================================================
-// Outliner (Szene) und Eigenschaften
+// Outliner (scene) and properties
 // ============================================================================
 
 const expanded = new Set();
@@ -1108,7 +1108,7 @@ function renderTree() {
           + `<span class="ic"${color ? ` style="color:${escapeHtml(color)}"` : ''}>${icon}</span>`
           + `<span class="nm">${escapeHtml(name)}</span>`
           + `<span class="ln">${n.line}</span>`
-          + `<span class="eye${hiddenPaths.has(path) ? ' off' : ''}" data-eye title="Verstecken / zeigen (H)">${hiddenPaths.has(path) ? '○' : '◉'}</span>`
+          + `<span class="eye${hiddenPaths.has(path) ? ' off' : ''}" data-eye title="Hide / show (H)">${hiddenPaths.has(path) ? '○' : '◉'}</span>`
           + '</div>');
         if (kids && open) walk(n.children, path, depth + 1);
       } else if (n.children && n.type !== 'csg') {
@@ -1117,9 +1117,9 @@ function renderTree() {
     });
   };
   if (lastResult) walk(lastResult.nodes, null, 0);
-  if (rows.length >= MAX_ROWS) rows.push(`<div class="tree-more">… und noch mehr</div>`);
-  $('tree').innerHTML = rows.join('') || '<p class="tree-more">Noch nichts gebaut.</p>';
-  $('outliner-count').textContent = lastResult ? `· ${lastResult.shapes} Formen` : '';
+  if (rows.length >= MAX_ROWS) rows.push(`<div class="tree-more">… and more</div>`);
+  $('tree').innerHTML = rows.join('') || '<p class="tree-more">Nothing built yet.</p>';
+  $('outliner-count').textContent = lastResult ? `· ${lastResult.shapes} shapes` : '';
   const sel = $('tree').querySelector('.selected');
   if (sel) sel.scrollIntoView({ block: 'nearest' });
 }
@@ -1155,8 +1155,8 @@ function renderProps() {
   const body = $('props-body');
   const obj = selObj();
   if (!obj) {
-    body.innerHTML = '<p class="empty">Klick auf ein Objekt, um es zu bearbeiten.<br><br>'
-      + '<b>Umschalt+A</b> fügt etwas hinzu.<br><b>G / R / S</b> verschiebt, dreht, skaliert.<br><b>Alt+Klick</b> wählt die ganze Gruppe.</p>';
+    body.innerHTML = '<p class="empty">Click an object to edit it.<br><br>'
+      + '<b>Shift+A</b> adds something.<br><b>G / R / S</b> moves, rotates, scales.<br><b>Alt+click</b> selects the whole group.</p>';
     $('selinfo').textContent = '';
     return;
   }
@@ -1168,34 +1168,34 @@ function renderProps() {
   const vec = (label, prop, vals, step) => `<div class="prop-row"><label>${label}</label><div class="prop-vec">`
     + vals.map((v, i) => `<input type="number" step="${step}" data-vec="${prop}" data-i="${i}" value="${fmt(v)}" ${dis(prop)}>`).join('')
     + '</div></div>';
-  let html = `<div class="prop-title"><span>${icon}</span><b>${escapeHtml(name)}</b><a data-goto title="Im Code zeigen">Zeile ${n.line} ↗</a></div>`;
-  html += '<div class="prop-group">Lage</div>';
-  html += vec('Ort', 'at', n.position, 0.1);
-  html += vec('Drehung °', 'rotate', n.rotation, 5);
-  html += vec('Skalierung', 'scale', n.scale, 0.1);
+  let html = `<div class="prop-title"><span>${icon}</span><b>${escapeHtml(name)}</b><a data-goto title="Show in code">Line ${n.line} ↗</a></div>`;
+  html += '<div class="prop-group">Transform</div>';
+  html += vec('Location', 'at', n.position, 0.1);
+  html += vec('Rotation °', 'rotate', n.rotation, 5);
+  html += vec('Scale', 'scale', n.scale, 0.1);
   if (n.shape) {
     const props = (Clay.SHAPE_PROPS[n.shape] || []).filter((p) => p !== 'segments' || n.dims.segments != null);
-    if (props.length) html += '<div class="prop-group">Form</div>';
+    if (props.length) html += '<div class="prop-group">Shape</div>';
     for (const p of props) {
       const v = n.dims[p] ?? (p === 'top' ? n.dims.radius : p === 'round' ? 0 : '');
       html += `<div class="prop-row"><label>${PROP_NAMES[p] || p}</label><input type="number" step="${p === 'segments' ? 1 : 0.1}" min="0" data-dim="${p}" value="${v === '' ? '' : fmt(v)}" ${dis(p)}></div>`;
     }
-    html += '<div class="prop-group">Aussehen</div>';
-    html += `<div class="prop-row"><label>Farbe</label><input type="color" data-color value="${cssHex(n.color)}" ${dis('color')}></div>`;
+    html += '<div class="prop-group">Appearance</div>';
+    html += `<div class="prop-row"><label>Color</label><input type="color" data-color value="${cssHex(n.color)}" ${dis('color')}></div>`;
     html += `<div class="prop-row"><label>Material</label><select data-material ${dis('material')}>`
       + Clay.MATERIALS.map((m) => `<option value="${m}"${m === n.material ? ' selected' : ''}>${MATERIAL_NAMES[m] || m}</option>`).join('')
       + '</select></div>';
-    html += `<div class="prop-row"><label>Deckkraft</label><input type="number" min="0" max="1" step="0.1" data-dim="opacity" value="${fmt(n.opacity)}" ${dis('opacity')}></div>`;
+    html += `<div class="prop-row"><label>Opacity</label><input type="number" min="0" max="1" step="0.1" data-dim="opacity" value="${fmt(n.opacity)}" ${dis('opacity')}></div>`;
   }
   if (reason) html += `<p class="prop-note">${escapeHtml(reason)}</p>`;
-  else html += '<p class="prop-note">Änderungen hier schreiben direkt in deinen Code (Strg+Z macht sie rückgängig).</p>';
+  else html += '<p class="prop-note">Changes here are written straight into your code (Ctrl+Z undoes them).</p>';
   html += '<div class="prop-buttons">'
-    + `<button class="btn" data-act="focus" title="Objekt zeigen (.)">Zeigen</button>`
-    + `<button class="btn" data-act="dup" title="Umschalt+D" ${reason ? 'disabled' : ''}>Duplizieren</button>`
-    + `<button class="btn" data-act="del" title="X / Entf" ${reason ? 'disabled' : ''}>Löschen</button>`
+    + `<button class="btn" data-act="focus" title="Frame object (.)">Frame</button>`
+    + `<button class="btn" data-act="dup" title="Shift+D" ${reason ? 'disabled' : ''}>Duplicate</button>`
+    + `<button class="btn" data-act="del" title="X / Del" ${reason ? 'disabled' : ''}>Delete</button>`
     + '</div>';
   body.innerHTML = html;
-  $('selinfo').textContent = `Ausgewählt: ${name} · Zeile ${n.line}`;
+  $('selinfo').textContent = `Selected: ${name} · line ${n.line}`;
 }
 
 function updatePropsLive() {
@@ -1237,7 +1237,7 @@ $('props-body').addEventListener('click', (e) => {
   if (act === 'del') deleteSelected();
 });
 
-// --- Menü "Hinzufügen" --------------------------------------------------------
+// --- "Add" menu --------------------------------------------------------------
 
 function openAddMenu(x, y) {
   const menu = $('add-menu');
@@ -1271,19 +1271,19 @@ document.addEventListener('pointerdown', (e) => {
 });
 
 // ============================================================================
-// Dateien
+// Files
 // ============================================================================
 
 let currentPath = null;
 let dirty = false;
 
 function fileBase() {
-  return ($('title').value.trim() || 'modell').replace(/[\\/:*?"<>|]+/g, '_');
+  return ($('title').value.trim() || 'model').replace(/[\\/:*?"<>|]+/g, '_');
 }
 
 function setDirty(v) {
   dirty = v;
-  document.title = `${dirty ? '• ' : ''}${$('title').value || 'Modell'} – ClayStudio`;
+  document.title = `${dirty ? '• ' : ''}${$('title').value || 'Model'} – ClayStudio`;
   if (desktop) desktop.setDirty(dirty);
 }
 
@@ -1292,7 +1292,7 @@ function flash(msg) {
   statusEl.textContent = msg;
   setTimeout(() => {
     if (statusEl.textContent !== msg) return;
-    if (errorLine) showError(lastError); else statusEl.textContent = 'Alles gut';
+    if (errorLine) showError(lastError); else statusEl.textContent = 'All good';
   }, 3500);
 }
 
@@ -1304,16 +1304,16 @@ function download(bytes, name, mime) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-// Speichert Daten: im Programm mit Datei-Dialog, im Browser als Download
+// Saves data: in the app with a file dialog, in the browser as a download
 async function saveBytes(bytes, ext, mime) {
   const name = fileBase() + '.' + ext;
   if (desktop) {
     const path = await desktop.saveFile({ name, ext, data: bytes });
-    if (path) flash('Gespeichert: ' + path);
+    if (path) flash('Saved: ' + path);
     return path;
   }
   download(bytes, name, mime);
-  flash('Heruntergeladen: ' + name);
+  flash('Downloaded: ' + name);
   return name;
 }
 
@@ -1332,10 +1332,10 @@ async function saveClay(saveAs = false) {
     if (!path) return;
     currentPath = path;
     $('title').value = path.split(/[\\/]/).pop().replace(/\.clay$/i, '');
-    flash('Gespeichert: ' + path);
+    flash('Saved: ' + path);
   } else {
     download(text, fileBase() + '.clay', 'text/plain');
-    flash('Gespeichert als ' + fileBase() + '.clay');
+    flash('Saved as ' + fileBase() + '.clay');
   }
   setDirty(false);
 }
@@ -1351,15 +1351,15 @@ async function openClay() {
 }
 
 function confirmDiscard() {
-  return !dirty || isUnchanged() || confirm('Dein aktueller Code ist nicht gespeichert. Trotzdem weiter?');
+  return !dirty || isUnchanged() || confirm('Your current code is not saved. Continue anyway?');
 }
 
 const EXPORT_MIME = { stl: 'model/stl', obj: 'text/plain', glb: 'model/gltf-binary', png: 'image/png' };
 
-// Macht aus dem Modell die Bytes einer Datei
+// Turns the model into the bytes of a file
 async function exportBytes(kind) {
-  if (!EXPORT_MIME[kind]) throw new Error('Unbekanntes Format: ' + kind);
-  if (!modelRoot.children.length && kind !== 'png') throw new Error('Das Modell ist leer.');
+  if (!EXPORT_MIME[kind]) throw new Error('Unknown format: ' + kind);
+  if (!modelRoot.children.length && kind !== 'png') throw new Error('The model is empty.');
   const spin = modelRoot.rotation.y;
   const shade = shading;
   modelRoot.rotation.y = 0;
@@ -1367,7 +1367,7 @@ async function exportBytes(kind) {
   modelRoot.updateMatrixWorld(true);
   try {
     if (kind === 'stl') {
-      // 3D-Drucker erwarten "Z nach oben"
+      // 3D printers expect "Z up"
       const wrapper = new THREE.Group();
       wrapper.rotation.x = Math.PI / 2;
       wrapper.add(modelRoot.clone());
@@ -1377,7 +1377,7 @@ async function exportBytes(kind) {
     }
     if (kind === 'obj') return new TextEncoder().encode(new OBJExporter().parse(modelRoot));
     if (kind === 'glb') return new Uint8Array(await new GLTFExporter().parseAsync(modelRoot, { binary: true }));
-    // PNG ohne Auswahl-Rahmen und Pfeile
+    // PNG without selection box and gizmo
     const helper = gizmo.getHelper();
     const hv = helper.visible;
     helper.visible = false;
@@ -1398,7 +1398,7 @@ async function exportModel(kind) {
   try {
     await saveBytes(await exportBytes(kind), kind, EXPORT_MIME[kind]);
   } catch (e) {
-    flash('Export fehlgeschlagen: ' + e.message);
+    flash('Export failed: ' + e.message);
   }
 }
 
@@ -1429,8 +1429,8 @@ function isUnchanged() {
 function newModel() {
   if (!confirmDiscard()) return;
   currentPath = null;
-  $('title').value = 'Mein Modell';
-  setCode('// Mein Modell\n\ncube size 1 at 0 0.5 0\n');
+  $('title').value = 'My Model';
+  setCode('// My Model\n\ncube size 1 at 0 0.5 0\n');
   setDirty(false);
   codeEl.focus();
 }
@@ -1458,7 +1458,7 @@ $('file-input').addEventListener('change', async (e) => {
 });
 $('title').addEventListener('input', () => { localStorage.setItem(TITLE_KEY, $('title').value); setDirty(dirty); });
 
-// Datei auf das Fenster ziehen = öffnen
+// Dropping a file on the window opens it
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
@@ -1467,7 +1467,7 @@ window.addEventListener('drop', async (e) => {
 });
 
 // ============================================================================
-// Knöpfe, Tastatur, Menü
+// Buttons, keyboard, menu
 // ============================================================================
 
 function updateToggle() {
@@ -1501,7 +1501,7 @@ const isTyping = (el) => el && (el.tagName === 'TEXTAREA' || el.tagName === 'INP
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Control' && !ctrlDown) { ctrlDown = true; updateSnap(); }
   const mod = e.ctrlKey || e.metaKey;
-  // Im Browser gibt es kein Programm-Menü: Tastenkürzel selbst machen
+  // The browser has no app menu: handle shortcuts ourselves
   if (!desktop) {
     const k = e.key.toLowerCase();
     if (mod && k === 's') { e.preventDefault(); saveClay(e.shiftKey); return; }
@@ -1518,7 +1518,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('claude-dialog').hidden) { $('claude-dialog').hidden = true; return; }
   if (isTyping(document.activeElement)) return;
 
-  // Ansichten wie auf dem Ziffernblock in Blender (Strg = von der anderen Seite)
+  // Views like Blender's numpad (Ctrl = from the other side)
   const digit = /^(Numpad|Digit)(\d)$/.exec(e.code);
   if (digit && !e.altKey) {
     const v = { 1: 'front', 3: 'right', 7: 'top', 0: 'iso' }[digit[2]];
@@ -1570,7 +1570,7 @@ if (desktop) {
   desktop.onOpenFile((f) => { if (confirmDiscard()) loadFile(f.name, f.text, f.path); });
 }
 
-// Trennlinien verschieben
+// Dragging the dividers
 function makeDivider(el, apply) {
   el.addEventListener('pointerdown', (e) => {
     el.setPointerCapture(e.pointerId);
@@ -1589,7 +1589,7 @@ makeDivider($('divider'), (x) => { $('left').style.width = Math.min(70, Math.max
 makeDivider($('divider2'), (x) => { $('side').style.width = Math.min(520, Math.max(200, window.innerWidth - x)) + 'px'; });
 
 // ============================================================================
-// Claude (MCP): Claude kann Modelle bauen, ansehen und exportieren
+// Claude (MCP): Claude can build, look at and export models
 // ============================================================================
 
 function statusInfo() {
@@ -1688,21 +1688,21 @@ async function mcpCall(method, p = {}) {
     case 'get_code':
       return { ...statusInfo(), code: codeEl.value };
     case 'set_code': {
-      if (typeof p.code !== 'string') throw new Error('"code" fehlt.');
+      if (typeof p.code !== 'string') throw new Error('"code" is missing.');
       if (p.title) { $('title').value = String(p.title); localStorage.setItem(TITLE_KEY, $('title').value); }
       selPath = null;
       applyEdit(0, codeEl.value.length, p.code);
       if (!lastError) fitView();
-      claudeActivity('hat den Code neu geschrieben');
+      claudeActivity('rewrote the code');
       return statusInfo();
     }
     case 'edit_code': {
       const v = codeEl.value;
       const i = v.indexOf(p.old_text);
-      if (!p.old_text || i < 0) throw new Error('old_text wurde im Code nicht gefunden. Lies den Code mit get_code nochmal.');
-      if (v.indexOf(p.old_text, i + 1) >= 0) throw new Error('old_text kommt mehrmals vor. Nimm mehr Text dazu, damit es eindeutig ist.');
+      if (!p.old_text || i < 0) throw new Error('old_text was not found in the code. Read the code again with get_code.');
+      if (v.indexOf(p.old_text, i + 1) >= 0) throw new Error('old_text appears more than once. Include more text so it is unique.');
       applyEdit(i, i + p.old_text.length, String(p.new_text ?? ''));
-      claudeActivity('hat den Code geändert');
+      claudeActivity('changed the code');
       return statusInfo();
     }
     case 'screenshot':
@@ -1712,18 +1712,18 @@ async function mcpCall(method, p = {}) {
     case 'export': {
       const kind = String(p.format || 'glb').toLowerCase();
       const data = await exportBytes(kind);
-      claudeActivity(`exportiert ${kind.toUpperCase()}`);
+      claudeActivity(`exported ${kind.toUpperCase()}`);
       return { ext: kind, data, title: fileBase() };
     }
     case 'examples':
       if (p.name) {
         const key = Object.keys(CLAY_EXAMPLES).find((k) => k.toLowerCase() === String(p.name).toLowerCase());
-        if (!key) throw new Error('Dieses Beispiel gibt es nicht. Es gibt: ' + Object.keys(CLAY_EXAMPLES).join(', '));
+        if (!key) throw new Error('There is no such example. Available: ' + Object.keys(CLAY_EXAMPLES).join(', '));
         return { name: key, code: CLAY_EXAMPLES[key] };
       }
       return { names: Object.keys(CLAY_EXAMPLES) };
   }
-  throw new Error('Unbekannte Anfrage: ' + method);
+  throw new Error('Unknown request: ' + method);
 }
 
 async function openClaude() {
@@ -1731,38 +1731,38 @@ async function openClaude() {
   const body = $('claude-body');
   dlg.hidden = false;
   if (!desktop) {
-    body.innerHTML = '<p>Die Verbindung zu Claude gibt es nur im <b>ClayStudio-Programm</b> (.exe), nicht im Browser.</p>'
-      + '<p>Lade dir das Programm bei den Releases auf GitHub herunter.</p>';
+    body.innerHTML = '<p>The Claude connection is only available in the <b>ClayStudio app</b> (.exe), not in the browser.</p>'
+      + '<p>Download the app from the Releases page on GitHub.</p>';
     return;
   }
-  body.innerHTML = '<p>Lade …</p>';
+  body.innerHTML = '<p>Loading …</p>';
   const info = await desktop.mcpInfo();
   const desktopJson = JSON.stringify({ mcpServers: { claystudio: info.server } }, null, 2);
   body.innerHTML = `
-    <p>Mit <b>MCP</b> kann Claude ClayStudio direkt benutzen: Code schreiben, Fehler sehen, sich das Modell <b>als Bild ansehen</b> und es verbessern, und exportieren.</p>
+    <p>With <b>MCP</b>, Claude can use ClayStudio directly: write code, see errors, <b>look at the model as an image</b> and improve it, and export it.</p>
     ${info.warning ? `<p class="warn">⚠ ${escapeHtml(info.warning)}</p>` : ''}
     <h3>Claude Desktop</h3>
     <div class="row">
-      <button class="btn primary" data-install="desktop" ${info.canRun ? '' : 'disabled'}>Automatisch eintragen</button>
-      <button class="btn" data-copy="desktop">JSON kopieren</button>
+      <button class="btn primary" data-install="desktop" ${info.canRun ? '' : 'disabled'}>Add automatically</button>
+      <button class="btn" data-copy="desktop">Copy JSON</button>
     </div>
-    <p class="hint-small">Danach Claude Desktop ganz beenden und neu starten. Unter „Verbindungen“ (🔨) steht dann <b>claystudio</b>.</p>
+    <p class="hint-small">Then fully quit and restart Claude Desktop. <b>claystudio</b> will then appear under “Connectors” (🔨).</p>
     <h3>Claude Code</h3>
     <div class="row">
-      <button class="btn primary" data-install="code" ${info.canRun && info.claudeCli ? '' : 'disabled'}>Automatisch eintragen</button>
-      <button class="btn" data-copy="code">Befehl kopieren</button>
+      <button class="btn primary" data-install="code" ${info.canRun && info.claudeCli ? '' : 'disabled'}>Add automatically</button>
+      <button class="btn" data-copy="code">Copy command</button>
     </div>
-    ${info.claudeCli ? '' : '<p class="hint-small">Den Befehl <code>claude</code> habe ich nicht gefunden – kopiere den Befehl und führe ihn im Terminal aus.</p>'}
+    ${info.claudeCli ? '' : '<p class="hint-small">The <code>claude</code> command was not found – copy the command and run it in a terminal.</p>'}
     <pre>${escapeHtml(info.codeCommand)}</pre>
     <p id="claude-result"></p>
-    <h3>Dann einfach fragen</h3>
+    <h3>Then just ask</h3>
     <ul>
-      <li>„Bau mir in ClayStudio eine Burg mit vier Türmen und einem Tor.“</li>
-      <li>„Schau dir mein Modell an und mach es schöner.“</li>
-      <li>„Exportiere das Modell als STL auf meinen Desktop.“</li>
+      <li>“Build me a castle with four towers and a gate in ClayStudio.”</li>
+      <li>“Look at my model and make it nicer.”</li>
+      <li>“Export the model as STL to my desktop.”</li>
     </ul>
-    <p class="hint-small">ClayStudio muss dafür offen sein – sonst startet Claude es selbst. Alles bleibt auf deinem Computer.</p>
-    <details><summary>JSON zum selbst Eintragen</summary><pre>${escapeHtml(desktopJson)}</pre></details>`;
+    <p class="hint-small">ClayStudio needs to be open – otherwise Claude starts it. Everything stays on your computer.</p>
+    <details><summary>JSON for manual setup</summary><pre>${escapeHtml(desktopJson)}</pre></details>`;
   body.onclick = async (e) => {
     const inst = e.target.closest('[data-install]');
     const copy = e.target.closest('[data-copy]');
@@ -1770,7 +1770,7 @@ async function openClaude() {
     if (copy) {
       desktop.copy(copy.dataset.copy === 'desktop' ? desktopJson : info.codeCommand);
       out.className = 'ok';
-      out.textContent = 'Kopiert ✓';
+      out.textContent = 'Copied ✓';
     }
     if (inst) {
       inst.disabled = true;
@@ -1782,7 +1782,7 @@ async function openClaude() {
   };
 }
 $('btn-claude').addEventListener('click', openClaude);
-// Für Tests und Automatisierung im Browser
+// For tests and automation in the browser
 window.claystudioApi = { call: mcpCall };
 $('claude-close').addEventListener('click', () => { $('claude-dialog').hidden = true; });
 $('claude-dialog').addEventListener('pointerdown', (e) => { if (e.target === $('claude-dialog')) $('claude-dialog').hidden = true; });
@@ -1792,7 +1792,7 @@ $('claude-dialog').addEventListener('pointerdown', (e) => { if (e.target === $('
 // ============================================================================
 
 (async () => {
-  $('title').value = localStorage.getItem(TITLE_KEY) || 'Mein Modell';
+  $('title').value = localStorage.getItem(TITLE_KEY) || 'My Model';
   updateToggle();
   updateSnap();
   resize();

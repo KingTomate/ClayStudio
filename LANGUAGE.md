@@ -450,9 +450,9 @@ Clay also understands German. Both can be mixed freely.
 Clay tells you which line is wrong and makes suggestions:
 
 ```
-Zeile 2: Den Befehl "kugle" kenne ich nicht. Meintest du "kugel"?
-Zeile 5: Nach "at" müssen 3 Werte stehen.
-Zeile 1: Zum "repeat" in Zeile 1 fehlt das "end".
+Line 2: I don't know the command "sphre". Did you mean "sphere"?
+Line 5: "at" needs 3 values.
+Line 1: The "repeat" in line 1 is missing its "end".
 ```
 
 While there is an error in the code, ClayStudio keeps showing the last working model.

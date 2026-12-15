@@ -4,6 +4,8 @@
 
 ClayStudio is a 3D app for Windows (and the browser). On the left you write code in the **Clay** language, and in the middle your 3D model appears instantly. Just like in **Blender**, you can also move, rotate and scale objects with the mouse, and the code updates with it. Export finished models as STL (3D printing), OBJ or GLB (Blender, Roblox, web).
 
+**New in 3.1:** the whole app is now in English (menus, help, error messages, examples).
+
 **New in 3.0:** a Blender-style interface (scene tree, properties, G/R/S, Shift+A …), **Claude can build models directly via MCP**, `array`, lists, custom functions, `noise`, and a loading screen.
 
 ```clay
@@ -21,8 +23,8 @@ Under **[Releases](../../releases)** there are two files:
 
 | File | What |
 |---|---|
-| `ClayStudio-Setup-3.0.0.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
-| `ClayStudio-3.0.0-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
+| `ClayStudio-Setup-3.1.0.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
+| `ClayStudio-3.1.0-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
 
 On first launch Windows may show "Windows protected your PC" because the app isn't signed. Click **More info → Run anyway**.
 
@@ -43,7 +45,7 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 
 **App:**
 - The model rebuilds instantly as you type
-- Error messages with tips (`Did you mean "kugel"?`) – currently in German
+- Error messages with tips (`Did you mean "sphere"?`)
 - **Like Blender:** scene tree, properties panel, move/rotate/scale gizmos, Shift+A to add, views 1/3/7, ortho (5), wireframe/X-ray (Z), axis gizmo – everything writes straight into the code
 - Clicking an object in the 3D view jumps to its line of code
 - 6 materials: normal, matte, shiny, metal, glass, glow
@@ -55,8 +57,8 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 
 Claude can use ClayStudio directly: write code, read errors, **look at the model as an image** and improve it, and export it.
 
-1. Open ClayStudio → click **✦ Claude** at the top (or menu *Claude → Mit Claude verbinden*)
-2. Click **Automatisch eintragen** (add automatically) for Claude Desktop or Claude Code
+1. Open ClayStudio → click **✦ Claude** at the top (or menu *Claude → Connect Claude*)
+2. Click **Add automatically** for Claude Desktop or Claude Code
 3. Restart Claude Desktop – then ask something like: *"Build me a castle with four towers in ClayStudio."*
 
 Tools for Claude: `language_reference`, `get_code`, `set_code`, `edit_code`, `screenshot` (multiple views), `get_scene`, `get_example`, `export_model`.

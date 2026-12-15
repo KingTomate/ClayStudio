@@ -1,11 +1,11 @@
-// Zeichnet das App-Symbol (build/icon.png, 512x512) ohne zusätzliche Bibliotheken.
-// Aufruf: npm run icon
+// Draws the app icon (build/icon.png, 512x512) without extra libraries.
+// Run: npm run icon
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
 const S = 512;
-const SS = 4; // Kantenglättung: 4x4 Abtastpunkte pro Pixel
+const SS = 4; // Anti-aliasing: 4x4 samples per pixel
 const px = new Float64Array(S * S * 4);
 
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -26,10 +26,10 @@ function inPoly(x, y, pts) {
   return inside;
 }
 
-// Isometrischer Würfel in der Mitte
+// Isometric cube in the middle
 const c = [256, 268];
-const a = 128; // halbe Breite
-const h = 74;  // Höhe der Raute oben
+const a = 128; // half width
+const h = 74;  // height of the top diamond
 const top = [[c[0], c[1] - 2 * h], [c[0] + a, c[1] - h], [c[0], c[1]], [c[0] - a, c[1] - h]];
 const left = [[c[0] - a, c[1] - h], [c[0], c[1]], [c[0], c[1] + 2 * h - 4], [c[0] - a, c[1] + h - 4]];
 const right = [[c[0] + a, c[1] - h], [c[0], c[1]], [c[0], c[1] + 2 * h - 4], [c[0] + a, c[1] + h - 4]];
@@ -60,7 +60,7 @@ for (let y = 0; y < S; y++) {
   }
 }
 
-// --- PNG schreiben ---
+// --- Write PNG ---
 function crc32(buf) {
   let c2, crc = 0xffffffff;
   for (let n = 0; n < buf.length; n++) {

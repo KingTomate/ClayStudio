@@ -1,4 +1,4 @@
-// ClayStudio als Desktop-Programm (Electron)
+// ClayStudio as a desktop app (Electron)
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -22,7 +22,7 @@ function readClay(file) {
   return { path: file, name: path.basename(file), text: fs.readFileSync(file, 'utf8') };
 }
 
-// Nur ein Fenster: Doppelklick auf eine .clay-Datei öffnet sie im laufenden Programm
+// Single instance: double-clicking a .clay file opens it in the running app
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -42,7 +42,7 @@ if (!app.requestSingleInstanceLock()) {
 
 app.on('window-all-closed', () => app.quit());
 
-// --- Ladebildschirm ----------------------------------------------------------
+// --- Splash screen ------------------------------------------------------------
 
 function createSplash() {
   splash = new BrowserWindow({
@@ -70,7 +70,7 @@ function showMain() {
   if (splash) splash.destroy();
 }
 
-// --- Hauptfenster -------------------------------------------------------------
+// --- Main window --------------------------------------------------------------
 
 function createWindow() {
   win = new BrowserWindow({
@@ -89,13 +89,13 @@ function createWindow() {
       sandbox: true,
     },
   });
-  // Falls die Seite sich nicht meldet: trotzdem nach ein paar Sekunden zeigen
+  // If the page never reports ready: show it anyway after a few seconds
   win.once('ready-to-show', () => setTimeout(showMain, 8000));
   win.webContents.on('did-fail-load', showMain);
   win.webContents.on('render-process-gone', showMain);
   win.loadFile(path.join(ROOT, 'index.html'));
 
-  // Links nach außen im normalen Browser öffnen, nicht im Programm
+  // Open external links in the normal browser, not in the app
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -106,12 +106,12 @@ function createWindow() {
     if (!dirty) return;
     const choice = dialog.showMessageBoxSync(win, {
       type: 'question',
-      buttons: ['Schließen', 'Abbrechen'],
+      buttons: ['Close', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
       title: 'ClayStudio',
-      message: 'Dein Modell ist nicht gespeichert.',
-      detail: 'Wenn du jetzt schließt, gehen die letzten Änderungen in der Datei verloren.\n(Der Code bleibt aber beim nächsten Start im Editor.)',
+      message: 'Your model is not saved.',
+      detail: 'If you close now, the latest changes to the file are lost.\n(The code will still be in the editor next time you start.)',
     });
     if (choice === 1) e.preventDefault();
   });
@@ -131,74 +131,74 @@ const send = (action) => () => win && win.webContents.send('menu', action);
 function buildMenu() {
   return Menu.buildFromTemplate([
     {
-      label: 'Datei',
+      label: 'File',
       submenu: [
-        { label: 'Neu', accelerator: 'CmdOrCtrl+N', click: send('new') },
-        { label: 'Öffnen …', accelerator: 'CmdOrCtrl+O', click: send('open') },
+        { label: 'New', accelerator: 'CmdOrCtrl+N', click: send('new') },
+        { label: 'Open …', accelerator: 'CmdOrCtrl+O', click: send('open') },
         { type: 'separator' },
-        { label: 'Speichern', accelerator: 'CmdOrCtrl+S', click: send('save') },
-        { label: 'Speichern unter …', accelerator: 'CmdOrCtrl+Shift+S', click: send('save-as') },
+        { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
+        { label: 'Save As …', accelerator: 'CmdOrCtrl+Shift+S', click: send('save-as') },
         { type: 'separator' },
         {
-          label: 'Exportieren',
+          label: 'Export',
           submenu: [
-            { label: 'STL (3D-Drucker) …', accelerator: 'CmdOrCtrl+E', click: send('export-stl') },
+            { label: 'STL (3D printer) …', accelerator: 'CmdOrCtrl+E', click: send('export-stl') },
             { label: 'OBJ (Blender) …', click: send('export-obj') },
-            { label: 'GLB (mit Farben) …', click: send('export-glb') },
-            { label: 'PNG-Bild …', accelerator: 'CmdOrCtrl+P', click: send('export-png') },
+            { label: 'GLB (with colors) …', click: send('export-glb') },
+            { label: 'PNG image …', accelerator: 'CmdOrCtrl+P', click: send('export-png') },
           ],
         },
         { type: 'separator' },
-        { label: 'Beenden', role: 'quit' },
+        { label: 'Quit', role: 'quit' },
       ],
     },
     {
-      label: 'Bearbeiten',
+      label: 'Edit',
       submenu: [
-        // Eigene Rückgängig-Funktion: geht auch, wenn gerade das 3D-Bild aktiv ist
-        { label: 'Rückgängig', accelerator: 'CmdOrCtrl+Z', click: send('undo') },
-        { label: 'Wiederholen', accelerator: 'CmdOrCtrl+Y', click: send('redo') },
+        // Custom undo: also works while the 3D view has focus
+        { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: send('undo') },
+        { label: 'Redo', accelerator: 'CmdOrCtrl+Y', click: send('redo') },
         { type: 'separator' },
-        { label: 'Ausschneiden', role: 'cut' },
-        { label: 'Kopieren', role: 'copy' },
-        { label: 'Einfügen', role: 'paste' },
-        { label: 'Alles auswählen', role: 'selectAll' },
+        { label: 'Cut', role: 'cut' },
+        { label: 'Copy', role: 'copy' },
+        { label: 'Paste', role: 'paste' },
+        { label: 'Select All', role: 'selectAll' },
         { type: 'separator' },
-        { label: 'Objekt hinzufügen … (Umschalt+A)', click: send('add') },
+        { label: 'Add Object … (Shift+A)', click: send('add') },
       ],
     },
     {
-      label: 'Ansicht',
+      label: 'View',
       submenu: [
-        { label: 'Modell zentrieren', accelerator: 'CmdOrCtrl+Enter', click: send('fit') },
-        { label: 'Raster an/aus', accelerator: 'CmdOrCtrl+G', click: send('grid') },
+        { label: 'Frame Model', accelerator: 'CmdOrCtrl+Enter', click: send('fit') },
+        { label: 'Toggle Grid', accelerator: 'CmdOrCtrl+G', click: send('grid') },
         { type: 'separator' },
-        { label: 'Größer', role: 'zoomIn' },
-        { label: 'Kleiner', role: 'zoomOut' },
-        { label: 'Normale Größe', role: 'resetZoom' },
-        { label: 'Vollbild', role: 'togglefullscreen' },
+        { label: 'Zoom In', role: 'zoomIn' },
+        { label: 'Zoom Out', role: 'zoomOut' },
+        { label: 'Actual Size', role: 'resetZoom' },
+        { label: 'Full Screen', role: 'togglefullscreen' },
         { type: 'separator' },
-        { label: 'Entwicklerwerkzeuge', role: 'toggleDevTools' },
+        { label: 'Developer Tools', role: 'toggleDevTools' },
       ],
     },
     {
       label: 'Claude',
       submenu: [
-        { label: 'Mit Claude verbinden (MCP) …', click: send('claude') },
+        { label: 'Connect Claude (MCP) …', click: send('claude') },
       ],
     },
     {
-      label: 'Hilfe',
+      label: 'Help',
       submenu: [
-        { label: 'Spickzettel', accelerator: 'F1', click: send('help') },
-        { label: 'Anleitung zur Sprache (online, Englisch)', click: () => shell.openExternal('https://github.com/KingTomate/ClayStudio/blob/main/LANGUAGE.md') },
+        { label: 'Cheat Sheet', accelerator: 'F1', click: send('help') },
+        { label: 'Language Guide (online)', click: () => shell.openExternal('https://github.com/KingTomate/ClayStudio/blob/main/LANGUAGE.md') },
         { type: 'separator' },
         {
-          label: 'Über ClayStudio',
+          label: 'About ClayStudio',
           click: () => dialog.showMessageBox(win, {
-            title: 'Über ClayStudio',
+            title: 'About ClayStudio',
             message: `ClayStudio ${app.getVersion()}`,
-            detail: '3D-Modelle bauen mit der einfachen Sprache Clay.\nGebaut mit three.js, three-bvh-csg und Electron.',
+            detail: 'Build 3D models with the simple Clay language.\nBuilt with three.js, three-bvh-csg and Electron.',
           }),
         },
       ],
@@ -206,14 +206,14 @@ function buildMenu() {
   ]);
 }
 
-// --- Dateien ---------------------------------------------------------------
+// --- Files ------------------------------------------------------------------
 
-const CLAY_FILTER = [{ name: 'Clay-Modell', extensions: ['clay'] }, { name: 'Alle Dateien', extensions: ['*'] }];
+const CLAY_FILTER = [{ name: 'Clay model', extensions: ['clay'] }, { name: 'All files', extensions: ['*'] }];
 const EXPORT_FILTERS = {
-  stl: { name: 'STL (3D-Drucker)', extensions: ['stl'] },
+  stl: { name: 'STL (3D printer)', extensions: ['stl'] },
   obj: { name: 'OBJ', extensions: ['obj'] },
   glb: { name: 'GLB', extensions: ['glb'] },
-  png: { name: 'PNG-Bild', extensions: ['png'] },
+  png: { name: 'PNG image', extensions: ['png'] },
 };
 let lastDir = app.getPath('documents');
 
@@ -224,7 +224,7 @@ ipcMain.handle('initial-file', () => {
 });
 
 ipcMain.handle('open-clay', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Modell öffnen', defaultPath: lastDir, filters: CLAY_FILTER, properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Open Model', defaultPath: lastDir, filters: CLAY_FILTER, properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   lastDir = path.dirname(r.filePaths[0]);
   return readClay(r.filePaths[0]);
@@ -232,7 +232,7 @@ ipcMain.handle('open-clay', async () => {
 
 ipcMain.handle('save-clay', async (_e, { path: target, name, text }) => {
   if (!target) {
-    const r = await dialog.showSaveDialog(win, { title: 'Modell speichern', defaultPath: path.join(lastDir, name), filters: CLAY_FILTER });
+    const r = await dialog.showSaveDialog(win, { title: 'Save Model', defaultPath: path.join(lastDir, name), filters: CLAY_FILTER });
     if (r.canceled || !r.filePath) return null;
     target = r.filePath;
   }
@@ -243,7 +243,7 @@ ipcMain.handle('save-clay', async (_e, { path: target, name, text }) => {
 
 ipcMain.handle('save-file', async (_e, { name, ext, data }) => {
   const r = await dialog.showSaveDialog(win, {
-    title: 'Exportieren',
+    title: 'Export',
     defaultPath: path.join(lastDir, name),
     filters: [EXPORT_FILTERS[ext] || { name: ext, extensions: [ext] }],
   });
@@ -261,11 +261,11 @@ ipcMain.on('set-dirty', (_e, v) => {
 ipcMain.on('copy', (_e, text) => clipboard.writeText(String(text)));
 
 // ============================================================================
-// Brücke für Claude (MCP)
+// Bridge for Claude (MCP)
 // ----------------------------------------------------------------------------
-// Ein kleiner Server nur auf 127.0.0.1 mit geheimem Schlüssel. Das Skript
-// mcp-server.js (das Claude startet) schickt seine Anfragen hierher, und wir
-// geben sie an die Seite weiter.
+// A small server on 127.0.0.1 only, with a secret token. The script
+// mcp-server.js (which Claude starts) sends its requests here, and we
+// forward them to the page.
 // ============================================================================
 
 const bridgeFile = () => path.join(app.getPath('userData'), 'mcp-bridge.json');
@@ -290,17 +290,17 @@ function writeBridgeFile() {
       ready: rendererReady, version: app.getVersion(), ...launchInfo(),
     }, null, 2), { mode: 0o600 });
   } catch (e) {
-    console.error('Brücken-Datei:', e);
+    console.error('Bridge file:', e);
   }
 }
 
 function startBridge() {
-  // Das MCP-Skript an einen festen Ort kopieren (im Programm liegt es gepackt)
+  // Copy the MCP script to a fixed place (inside the app it is packed)
   try {
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
     fs.writeFileSync(serverCopy(), fs.readFileSync(path.join(__dirname, 'mcp-server.js')));
   } catch (e) {
-    console.error('MCP-Skript kopieren:', e);
+    console.error('Copy MCP script:', e);
   }
 
   const server = http.createServer((req, res) => {
@@ -327,7 +327,7 @@ function startBridge() {
       res.end(JSON.stringify(reply));
     });
   });
-  server.on('error', (e) => console.error('Brücke:', e));
+  server.on('error', (e) => console.error('Bridge:', e));
   server.listen(0, '127.0.0.1', () => {
     bridge.port = server.address().port;
     writeBridgeFile();
@@ -337,17 +337,17 @@ function startBridge() {
     try {
       const info = JSON.parse(fs.readFileSync(bridgeFile(), 'utf8'));
       if (info.pid === process.pid) fs.writeFileSync(bridgeFile(), JSON.stringify({ ...info, port: 0, token: '', ready: false }));
-    } catch { /* egal */ }
+    } catch { /* ignore */ }
   });
 }
 
 function askRenderer(method, params, timeoutMs = 60000) {
-  if (!win || !rendererReady) return Promise.reject(new Error('ClayStudio startet gerade noch. Bitte gleich nochmal versuchen.'));
+  if (!win || !rendererReady) return Promise.reject(new Error('ClayStudio is still starting. Please try again in a moment.'));
   const id = ++rpcId;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingRpc.delete(id);
-      reject(new Error('ClayStudio hat nicht rechtzeitig geantwortet.'));
+      reject(new Error('ClayStudio did not answer in time.'));
     }, timeoutMs);
     pendingRpc.set(id, { resolve, reject, timer });
     win.webContents.send('mcp-request', { id, method, params });
@@ -378,14 +378,14 @@ async function handleRpc(method, params) {
   return askRenderer(method, params);
 }
 
-// --- Claude einrichten ---------------------------------------------------------
+// --- Claude setup -------------------------------------------------------------
 
 function which(cmd) {
   try {
     const r = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8', windowsHide: true });
     if (r.status !== 0) return null;
     const lines = r.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    // Unter Windows lieber .exe/.cmd als ein Skript ohne Endung
+    // On Windows prefer .exe/.cmd over a script without an extension
     return lines.find((l) => /\.(exe|cmd)$/i.test(l)) || lines[0] || null;
   } catch {
     return null;
@@ -399,13 +399,13 @@ function mcpSetup() {
   let env = null;
   let warning = '';
   if (!portable) {
-    // Das Programm selbst kann das Skript ausführen – dafür braucht man kein Node.js
+    // The app itself can run the script – no Node.js needed
     command = process.execPath;
     env = { ELECTRON_RUN_AS_NODE: '1' };
   } else if (node) {
     command = node;
   } else {
-    warning = 'Du benutzt die portable Version und Node.js ist nicht installiert. Installiere ClayStudio mit dem Setup (ClayStudio-Setup.exe) oder installiere Node.js, dann klappt die Verbindung.';
+    warning = 'You are using the portable version and Node.js is not installed. Install ClayStudio with the setup (ClayStudio-Setup.exe) or install Node.js to make the connection work.';
   }
   const args = [serverCopy(), '--bridge', bridgeFile()];
   const server = { command: command || 'node', args, ...(env ? { env } : {}) };
@@ -421,7 +421,7 @@ function claudeDesktopConfigs() {
   if (process.platform === 'darwin') return [path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')];
   if (process.platform !== 'win32') return [path.join(home, '.config', 'Claude', 'claude_desktop_config.json')];
   const list = [path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')];
-  // Die Store-Version von Claude speichert woanders
+  // The Store version of Claude stores its config elsewhere
   const pkgs = path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Packages');
   try {
     for (const d of fs.readdirSync(pkgs)) {
@@ -429,7 +429,7 @@ function claudeDesktopConfigs() {
       const dir = path.join(pkgs, d, 'LocalCache', 'Roaming', 'Claude');
       if (fs.existsSync(dir)) list.push(path.join(dir, 'claude_desktop_config.json'));
     }
-  } catch { /* gibt es nicht */ }
+  } catch { /* does not exist */ }
   return list;
 }
 
@@ -446,7 +446,7 @@ ipcMain.handle('mcp-install', (_e, target) => {
         if (fs.existsSync(file)) {
           const raw = fs.readFileSync(file, 'utf8');
           try { cfg = raw.trim() ? JSON.parse(raw) : {}; } catch {
-            return { ok: false, message: `Die Datei ${file} ist kaputt (kein gültiges JSON). Ich habe sie nicht verändert.` };
+            return { ok: false, message: `The file ${file} is broken (not valid JSON). It was not changed.` };
           }
           fs.writeFileSync(file + '.bak', raw);
         }
@@ -455,11 +455,11 @@ ipcMain.handle('mcp-install', (_e, target) => {
         fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
         written.push(file);
       }
-      return { ok: true, message: `Eingetragen ✓ (${written.join(', ')}). Jetzt Claude Desktop ganz beenden und neu starten.` };
+      return { ok: true, message: `Added ✓ (${written.join(', ')}). Now fully quit and restart Claude Desktop.` };
     }
     if (target === 'code') {
       const cli = setup.claudeCli;
-      if (!cli) return { ok: false, message: 'Den Befehl "claude" habe ich nicht gefunden.' };
+      if (!cli) return { ok: false, message: 'The "claude" command was not found.' };
       const useShell = /\.cmd$/i.test(cli);
       const quote = (s) => (useShell ? `"${s}"` : s);
       const run = (args) => spawnSync(useShell ? `"${cli}"` : cli, args.map(quote), { encoding: 'utf8', windowsHide: true, shell: useShell, timeout: 30000 });
@@ -468,11 +468,11 @@ ipcMain.handle('mcp-install', (_e, target) => {
       if (setup.server.env) args.push('-e', 'ELECTRON_RUN_AS_NODE=1');
       args.push('--', setup.server.command, ...setup.server.args);
       const r = run(args);
-      if (r.status !== 0) return { ok: false, message: 'Das hat nicht geklappt: ' + (r.stderr || r.stdout || r.error || '').toString().trim().slice(0, 300) };
-      return { ok: true, message: 'Eingetragen ✓ In Claude Code mit /mcp prüfen – dort steht dann claystudio.' };
+      if (r.status !== 0) return { ok: false, message: 'That didn\'t work: ' + (r.stderr || r.stdout || r.error || '').toString().trim().slice(0, 300) };
+      return { ok: true, message: 'Added ✓ Check with /mcp in Claude Code – claystudio will be listed there.' };
     }
   } catch (e) {
-    return { ok: false, message: 'Fehler: ' + e.message };
+    return { ok: false, message: 'Error: ' + e.message };
   }
-  return { ok: false, message: 'Unbekanntes Ziel.' };
+  return { ok: false, message: 'Unknown target.' };
 });

@@ -1,4 +1,4 @@
-// Verbindet die Seite sicher mit den Funktionen des Programms
+// Safely connects the page to the app's functions
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('claystudio', {

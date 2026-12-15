@@ -1,4 +1,4 @@
-// Tests für die Clay-Sprache:  node test/run-tests.js
+// Tests for the Clay language:  node test/run-tests.js
 const Clay = require('../clay.js');
 const EXAMPLES = require('../examples.js');
 
@@ -10,71 +10,71 @@ function check(name, fn) {
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 function expectError(src, line, part) {
   try { Clay.run(src); } catch (e) {
-    assert(e instanceof Clay.ClayError, 'kein ClayError: ' + e.message);
-    assert(e.line === line, `Zeile ${e.line} statt ${line}: ${e.message}`);
-    if (part) assert(e.message.includes(part), `Meldung "${e.message}" enthält nicht "${part}"`);
+    assert(e instanceof Clay.ClayError, 'not a ClayError: ' + e.message);
+    assert(e.line === line, `line ${e.line} instead of ${line}: ${e.message}`);
+    if (part) assert(e.message.includes(part), `message "${e.message}" does not contain "${part}"`);
     return;
   }
-  throw new Error('kein Fehler bei: ' + src);
+  throw new Error('no error for: ' + src);
 }
 const count = (nodes) => nodes.reduce((n, x) => n + (x.children ? count(x.children) : 1), 0);
 
-console.log('Beispiele:');
+console.log('Examples:');
 for (const [name, src] of Object.entries(EXAMPLES)) {
   check(name, () => {
     const r = Clay.run(src);
-    assert(r.shapes > 0 && count(r.nodes) === r.shapes, 'keine Formen');
+    assert(r.shapes > 0 && count(r.nodes) === r.shapes, 'no shapes');
   });
 }
 
-console.log('Sprache:');
-check('Würfel mit Position', () => {
+console.log('Language:');
+check('cube with position', () => {
   const [n] = Clay.run('cube size 2 at 1 2 3').nodes;
   assert(n.dims.width === 2 && n.position.join() === '1,2,3', JSON.stringify(n));
 });
-check('Farbe bleibt bis zur nächsten', () => {
+check('color stays until the next one', () => {
   const r = Clay.run('color red\ncube\nsphere\ncolor #00ff00\ncube');
   assert(r.nodes.map((n) => n.color).join() === 'red,red,#00ff00', JSON.stringify(r.nodes.map((n) => n.color)));
 });
-check('repeat mit Variable', () => {
+check('repeat with variable', () => {
   const r = Clay.run('repeat 4 as i\n  cube at (i * 2) 0 0\nend');
-  assert(r.nodes.map((n) => n.position[0]).join() === '0,2,4,6', 'falsche Positionen');
+  assert(r.nodes.map((n) => n.position[0]).join() === '0,2,4,6', 'wrong positions');
 });
-check('let und Rechnen', () => {
+check('let and math', () => {
   const r = Clay.run('let a = 2 + 3 * 2\nlet a = a ^ 2\nsphere radius (a / 64)');
   assert(r.nodes[0].dims.radius === 1, 'radius ' + r.nodes[0].dims.radius);
 });
 check('if / else', () => {
   const r = Clay.run('repeat 4 as i\n  if i % 2 == 0\n    cube\n  else\n    sphere\n  end\nend');
-  assert(r.nodes.map((n) => n.shape).join() === 'cube,sphere,cube,sphere', 'falsch');
+  assert(r.nodes.map((n) => n.shape).join() === 'cube,sphere,cube,sphere', 'wrong');
 });
-check('define vor und nach Benutzung', () => {
+check('define before and after use', () => {
   const r = Clay.run('turm 3 at 1 0 0\ndefine turm h\n  box height h\nend');
-  assert(r.nodes[0].type === 'group' && r.nodes[0].children[0].dims.height === 3, 'falsch');
+  assert(r.nodes[0].type === 'group' && r.nodes[0].children[0].dims.height === 3, 'wrong');
 });
-check('Variable mit Eigenschaftsnamen', () => {
+check('variable named like a property', () => {
   const r = Clay.run('let hoehe = 3\ncylinder height hoehe');
-  assert(r.nodes[0].dims.height === 3, 'falsch');
+  assert(r.nodes[0].dims.height === 3, 'wrong');
 });
-check('rotate mit einem Wert dreht um y', () => {
-  assert(Clay.run('cube rotate 45').nodes[0].rotation.join() === '0,45,0', 'falsch');
+check('rotate with one value turns around y', () => {
+  assert(Clay.run('cube rotate 45').nodes[0].rotation.join() === '0,45,0', 'wrong');
 });
-check('Zufall ist bei gleichem Code gleich', () => {
+check('randomness is the same for the same code', () => {
   const a = Clay.run('cube at (random(0, 10)) 0 0').nodes[0].position[0];
   const b = Clay.run('cube at (random(0, 10)) 0 0').nodes[0].position[0];
   assert(a === b, 'unterschiedlich');
 });
-check('Kommentare und Hex-Farben', () => {
+check('comments and hex colors', () => {
   const r = Clay.run('# Kommentar\ncube color #abc // noch einer');
   assert(r.nodes[0].color === '#abc', r.nodes[0].color);
 });
 
-console.log('Komplexe Werkzeuge:');
-check('subtract mit Kindern', () => {
+console.log('Complex tools:');
+check('subtract with children', () => {
   const [n] = Clay.run('subtract\n  cube size 2\n  sphere\nend').nodes;
   assert(n.type === 'csg' && n.op === 'subtract' && n.children.length === 2 && !n.override, JSON.stringify(n));
 });
-check('Farbe am csg-Block färbt alles', () => {
+check('color on a csg block paints everything', () => {
   const [n] = Clay.run('union color red material metal\n  cube\nend').nodes;
   assert(n.override && n.override.color === 'red' && n.override.material === 'metal', JSON.stringify(n.override));
 });
@@ -82,59 +82,59 @@ check('mirror x z', () => {
   const [n] = Clay.run('mirror x z\n  cube at 1 0 1\nend').nodes;
   assert(n.type === 'mirror' && n.axes.join() === 'true,false,true', JSON.stringify(n.axes));
 });
-check('lathe mit berechneten Punkten', () => {
+check('lathe with computed points', () => {
   const [n] = Clay.run('lathe\n  repeat 5 as i\n    point (1 + i) i\n  end\nend').nodes;
   assert(n.shape === 'lathe' && n.points.length === 5 && n.points[4].join() === '5,4', JSON.stringify(n.points));
 });
-check('Punkte aus eigenem Befehl', () => {
+check('points from a custom command', () => {
   const [n] = Clay.run('define dreieck s\n  point 0 0\n  point s 0\n  point 0 s\nend\nextrude depth 1\n  dreieck 2\nend').nodes;
   assert(n.points.length === 3 && n.points[1][0] === 2, JSON.stringify(n.points));
 });
-check('pipe mit 3D-Punkten', () => {
+check('pipe with 3D points', () => {
   const [n] = Clay.run('pipe radius 0.2\n  point 0 0 0\n  point 1 1 1\nend').nodes;
-  assert(n.dims.radius === 0.2 && n.points.length === 2, 'falsch');
+  assert(n.dims.radius === 0.2 && n.points.length === 2, 'wrong');
 });
-check('text mit Variable', () => {
+check('text with variable', () => {
   const [n] = Clay.run('let name = "Max"\ntext (name + "!") size 2').nodes;
   assert(n.text === 'Max!' && n.dims.size === 2, JSON.stringify(n));
 });
-check('runde Kanten werden begrenzt', () => {
+check('rounded edges are clamped', () => {
   const [n] = Clay.run('cube size 1 round 5').nodes;
   assert(n.dims.round < 0.5, String(n.dims.round));
 });
-check('deutsche Wörter', () => {
+check('German keywords', () => {
   const r = Clay.run('minus\n  würfel größe 2 rund 0.2\n  kugel\nende\nspiegle x\n  kugel bei 1 0 0\nende\ndrehform\n  punkt 0 0\n  punkt 1 1\nende');
-  assert(r.nodes.map((n) => n.type).join() === 'csg,mirror,shape', 'falsch');
+  assert(r.nodes.map((n) => n.type).join() === 'csg,mirror,shape', 'wrong');
 });
 
-console.log('Schneller bauen (3.0):');
-check('array mit Drehung und Zähler', () => {
+console.log('Building faster (3.0):');
+check('array with rotation and counter', () => {
   const [n] = Clay.run('array 4 rotate 90 at 0 1 0 as k\n  cube at 2 0 0 color hsl(k * 90)\nend').nodes;
-  assert(n.type === 'group' && n.children.length === 4, 'Kopien');
+  assert(n.type === 'group' && n.children.length === 4, 'copies');
   const c = n.children[3];
   assert(c.rotation[1] === 270 && c.position[1] === 3, JSON.stringify(c));
   assert(c.children[0].color.startsWith('hsl(270'), c.children[0].color);
 });
-check('Listen und Index mit Umlauf', () => {
+check('lists and wrap-around index', () => {
   const r = Clay.run('let f = ["red", "blue"]\nrepeat 3 as i\n  cube color f[i]\nend');
   assert(r.nodes.map((n) => n.color).join() === 'red,blue,red', JSON.stringify(r.nodes.map((n) => n.color)));
 });
-check('repeat in Liste', () => {
+check('repeat in list', () => {
   const r = Clay.run('repeat s in [1, 2, 3]\n  cube size s\nend');
-  assert(r.nodes.map((n) => n.dims.width).join() === '1,2,3', 'falsch');
+  assert(r.nodes.map((n) => n.dims.width).join() === '1,2,3', 'wrong');
 });
 check('repeat from to step', () => {
   const r = Clay.run('repeat x from 0 to 1 step 0.25\n  cube at x 0 0\nend');
   assert(r.nodes.map((n) => n.position[0]).join() === '0,0.25,0.5,0.75,1', r.nodes.map((n) => n.position[0]).join());
 });
-check('deutsche Schleife', () => {
-  assert(Clay.run('wiederhole i von 1 bis 3\n  würfel\nende').shapes === 3, 'falsch');
+check('German loop', () => {
+  assert(Clay.run('wiederhole i von 1 bis 3\n  würfel\nende').shapes === 3, 'wrong');
 });
-check('eigene Funktion mit Rekursion', () => {
+check('custom function with recursion', () => {
   const r = Clay.run('fn fak(n) = if(n <= 1, 1, n * fak(n - 1))\ncube size (fak(4) / 12)');
   assert(r.nodes[0].dims.width === 2, String(r.nodes[0].dims.width));
 });
-check('define mit Standardwerten', () => {
+check('define with default values', () => {
   const r = Clay.run('define turm h=3 c="red"\n  box height h color c\nend\nturm\nturm 5\nturm 2 "blue"');
   const got = r.nodes.map((n) => n.children[0].dims.height + n.children[0].color).join();
   assert(got === '3red,5red,2blue', got);
@@ -145,58 +145,58 @@ check('noise, range, len, pick', () => {
   assert(c.dims.width === 5 && c.position[0] > 0 && c.position[0] < 1 && c.color === 'red', JSON.stringify(c));
 });
 
-console.log('Vorlagen (Umschalt+A):');
+console.log('Templates (Shift+A):');
 for (const t of require('../templates.js')) {
   check(t.name, () => {
     const r = Clay.run(t.code.replace(/\{x\}/g, '-1.5').replace(/\{z\}/g, '2'));
-    assert(r.shapes > 0, 'keine Formen');
+    assert(r.shapes > 0, 'no shapes');
   });
 }
 
-console.log('Code aus der Maus ändern:');
-check('at ersetzen, Kommentar bleibt', () => {
+console.log('Editing code from the mouse:');
+check('replace at, comment stays', () => {
   const out = Clay.lineProp.set('  cube size 2 at 0 1 0 color red  // Haus', 'at', ['1.5', '1', '-2']);
   assert(out === '  cube size 2 at 1.5 1 -2 color red  // Haus', out);
 });
-check('fehlende Eigenschaft anhängen', () => {
+check('append missing property', () => {
   const out = Clay.lineProp.set('sphere radius 1', 'rotate', ['0', '45', '0']);
   assert(out === 'sphere radius 1 rotate 0 45 0', out);
 });
-check('deutsche Wörter und Text', () => {
+check('German words and text', () => {
   const out = Clay.lineProp.set('text "at 1 2 3" bei 0 0 0', 'at', ['4', '5', '6']);
   assert(out === 'text "at 1 2 3" bei 4 5 6', out);
 });
-check('Rechnungen werden nicht überschrieben', () => {
-  assert(!Clay.lineProp.editable('cube at (i * 2) 0 0', 'at'), 'at mit Rechnung');
-  assert(Clay.lineProp.editable('cube at (i * 2) 0 0', 'scale'), 'scale fehlt');
-  assert(Clay.lineProp.editable('cube at -1 .5 2', 'at'), 'Zahlen');
+check('math is not overwritten', () => {
+  assert(!Clay.lineProp.editable('cube at (i * 2) 0 0', 'at'), 'at with math');
+  assert(Clay.lineProp.editable('cube at (i * 2) 0 0', 'scale'), 'scale missing');
+  assert(Clay.lineProp.editable('cube at -1 .5 2', 'at'), 'numbers');
 });
-check('rotate mit einem Wert ersetzen', () => {
+check('replace rotate with one value', () => {
   const out = Clay.lineProp.set('box rotate 30 color blue', 'rotate', ['10', '20', '30']);
   assert(out === 'box rotate 10 20 30 color blue', out);
-  assert(Clay.run(out).nodes[0].rotation.join() === '10,20,30', 'läuft nicht');
+  assert(Clay.run(out).nodes[0].rotation.join() === '10,20,30', 'does not run');
 });
 
-console.log('Fehlermeldungen:');
-check('Liste statt Zahl', () => expectError('let l = [1, 2]\ncube size l', 2, 'Liste'));
-check('unbekannte eigene Funktion', () => expectError('fn hoch(x) = x * x\ncube size (hohc(2))', 2, 'hoch'));
-check('define ohne Pflichtwert', () => expectError('define t h\n  cube\nend\nt', 4, 'mindestens 1'));
-check('subtract mit nur einer Form', () => expectError('subtract\n  cube\nend', 1, 'mindestens 2'));
-check('Form innerhalb von lathe', () => expectError('lathe\n  point 0 0\n  cube\nend', 3, 'point'));
-check('point außerhalb', () => expectError('point 1 2', 1, 'lathe'));
-check('falsche Anzahl Werte bei point', () => expectError('pipe\n  point 1 2\nend', 2, 'x y z'));
-check('zu wenige Punkte', () => expectError('extrude\n  point 0 0\n  point 1 0\nend', 1, 'mindestens 3'));
-check('mirror ohne Achse', () => expectError('mirror\n  cube\nend', 1, 'mirror x'));
-check('text ohne Inhalt', () => expectError('text size 2', 1, 'Welcher Text'));
-check('Tippfehler im Befehl', () => expectError('cube\nsphre radius 1', 2, 'sphere'));
-check('fehlendes end', () => expectError('repeat 3\n  cube', 1, 'end'));
-check('end zu viel', () => expectError('cube\nend', 2));
-check('unbekannte Variable', () => expectError('cube size x', 1, 'Variable'));
-check('zu wenige Werte bei at', () => expectError('cube at 1 2', 1, '3 Werte'));
-check('unbekannte Farbe', () => expectError('color blau\ncolor bluu', 2, 'Farbe'));
-check('falsche Eigenschaft', () => expectError('sphere width 2', 1, 'geht hier nicht'));
-check('Fehler im define zeigt Zeile im define', () => expectError('define a\n  cube size 0\nend\na', 2, 'größer als 0'));
-check('Endlos-Rekursion', () => expectError('define a\n  a\nend\na', 2, 'zu oft'));
+console.log('Error messages:');
+check('list instead of number', () => expectError('let l = [1, 2]\ncube size l', 2, 'list'));
+check('unknown custom function', () => expectError('fn hoch(x) = x * x\ncube size (hohc(2))', 2, 'hoch'));
+check('define without required value', () => expectError('define t h\n  cube\nend\nt', 4, 'at least 1'));
+check('subtract with only one shape', () => expectError('subtract\n  cube\nend', 1, 'at least 2'));
+check('shape inside lathe', () => expectError('lathe\n  point 0 0\n  cube\nend', 3, 'point'));
+check('point outside', () => expectError('point 1 2', 1, 'lathe'));
+check('wrong number of values for point', () => expectError('pipe\n  point 1 2\nend', 2, 'x y z'));
+check('too few points', () => expectError('extrude\n  point 0 0\n  point 1 0\nend', 1, 'at least 3'));
+check('mirror without axis', () => expectError('mirror\n  cube\nend', 1, 'mirror x'));
+check('text without content', () => expectError('text size 2', 1, 'Which text'));
+check('typo in command', () => expectError('cube\nsphre radius 1', 2, 'sphere'));
+check('missing end', () => expectError('repeat 3\n  cube', 1, 'end'));
+check('extra end', () => expectError('cube\nend', 2));
+check('unknown variable', () => expectError('cube size x', 1, 'variable'));
+check('too few values for at', () => expectError('cube at 1 2', 1, '3 values'));
+check('unknown color', () => expectError('color blau\ncolor bluu', 2, 'Did you mean "blue"'));
+check('wrong property', () => expectError('sphere width 2', 1, "doesn't work here"));
+check('error in define shows line in define', () => expectError('define a\n  cube size 0\nend\na', 2, 'greater than 0'));
+check('endless recursion', () => expectError('define a\n  a\nend\na', 2, 'too many times'));
 
-console.log(failed ? `\n${failed} Test(s) fehlgeschlagen` : '\nAlle Tests bestanden');
+console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');
 process.exit(failed ? 1 : 0);

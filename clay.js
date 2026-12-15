@@ -1,13 +1,13 @@
 /*
- * Clay – eine einfache Sprache, um 3D-Modelle zu bauen.
+ * Clay – a simple language for building 3D models.
  *
- * Beispiel:
+ * Example:
  *   color red
  *   cube size 2 at 0 1 0
  *
- * Clay.run(code) liefert eine Liste von Objekten (Formen und Gruppen),
- * die ClayStudio dann in 3D anzeigt. Diese Datei braucht kein three.js
- * und läuft im Browser und in Node.js.
+ * Clay.run(code) returns a list of objects (shapes and groups)
+ * that ClayStudio then shows in 3D. This file doesn't need three.js
+ * and runs in the browser and in Node.js.
  */
 (function (root) {
   'use strict';
@@ -21,20 +21,20 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Wörter der Sprache
+  // Words of the language
   // ---------------------------------------------------------------------------
 
-  // Einfache Formen (eine Zeile)
+  // Simple shapes (one line)
   const SHAPES = ['cube', 'box', 'sphere', 'cylinder', 'cone', 'pyramid', 'torus', 'capsule', 'plane', 'gem', 'text'];
-  // Formen aus Punkten (Block mit "point"-Zeilen)
+  // Shapes from points (block with "point" lines)
   const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3 };
-  // Formen verrechnen (Boolean)
+  // Combining shapes (boolean)
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
   const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
   const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point', 'fn'];
   const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
-  // Eigenschaft -> [mindestens, höchstens] Werte
+  // Property -> [min, max] values
   const PROPS = {
     at: [3, 3], rotate: [1, 3], scale: [1, 3], size: [1, 3],
     radius: [1, 1], height: [1, 1], width: [1, 1], depth: [1, 1],
@@ -79,7 +79,7 @@
 
   const MATERIALS = ['normal', 'matte', 'shiny', 'metal', 'glass', 'glow'];
 
-  // Deutsche Wörter dürfen auch benutzt werden
+  // German words may be used too
   const ALIASES = {
     'würfel': 'cube', wuerfel: 'cube', quader: 'box', kugel: 'sphere', zylinder: 'cylinder',
     kegel: 'cone', pyramide: 'pyramid', ring: 'torus', donut: 'torus', kapsel: 'capsule',
@@ -111,7 +111,7 @@
     dunkelrot: 'darkred', himmelblau: 'skyblue', beige: 'beige', gold: 'gold', orange: 'orange',
   };
 
-  // Fallback, falls es kein CSS.supports gibt (z.B. in Node.js)
+  // Fallback when there is no CSS.supports (e.g. in Node.js)
   const BASIC_COLORS = ['red', 'blue', 'green', 'yellow', 'black', 'white', 'gray', 'grey', 'purple',
     'violet', 'pink', 'orange', 'brown', 'saddlebrown', 'sienna', 'turquoise', 'silver', 'gold',
     'lightblue', 'darkblue', 'lightgreen', 'darkgreen', 'lightgray', 'dimgray', 'darkred', 'skyblue',
@@ -131,7 +131,7 @@
   const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', 'array', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
 
   // ---------------------------------------------------------------------------
-  // Hilfen für gute Fehlermeldungen
+  // Helpers for good error messages
   // ---------------------------------------------------------------------------
 
   function distance(a, b) {
@@ -154,15 +154,15 @@
       const dd = distance(w, o.toLowerCase());
       if (dd < bestD) { bestD = dd; best = o; }
     }
-    return best && bestD <= Math.max(w.length >= 4 ? 2 : 1, Math.floor(w.length / 3)) ? ` Meintest du "${best}"?` : '';
+    return best && bestD <= Math.max(w.length >= 4 ? 2 : 1, Math.floor(w.length / 3)) ? ` Did you mean "${best}"?` : '';
   }
 
   // ---------------------------------------------------------------------------
-  // Zeilen zerlegen
+  // Splitting lines
   // ---------------------------------------------------------------------------
 
-  // Liefert die Stelle, an der ein Kommentar beginnt (# oder //), oder -1.
-  // "#ff0000" am Wortanfang ist eine Farbe und kein Kommentar.
+  // Returns where a comment starts (# or //), or -1.
+  // "#ff0000" at the start of a word is a color, not a comment.
   function commentIndex(s) {
     let inStr = false;
     for (let i = 0; i < s.length; i++) {
@@ -184,7 +184,7 @@
     return i < 0 ? s : s.slice(0, i);
   }
 
-  // Trennt eine Zeile an Leerzeichen – aber nicht innerhalb von ( ) oder " ".
+  // Splits a line at spaces – but not inside ( ) or " ".
   function splitWords(s, line) {
     const out = [];
     let cur = '';
@@ -196,7 +196,7 @@
       if (ch === '(' || ch === '[') depth++;
       if (ch === ')' || ch === ']') {
         depth--;
-        if (depth < 0) throw new ClayError(`Hier ist eine "${ch}" zu viel.`, line);
+        if (depth < 0) throw new ClayError(`There is one "${ch}" too many here.`, line);
       }
       if (/\s/.test(ch) && depth === 0) {
         if (cur) { out.push(cur); cur = ''; }
@@ -204,14 +204,14 @@
       }
       cur += ch;
     }
-    if (inStr) throw new ClayError('Ein Text in " " wurde nicht geschlossen.', line);
-    if (depth > 0) throw new ClayError('Es fehlt eine ")" oder "]".', line);
+    if (inStr) throw new ClayError('A text in " " was not closed.', line);
+    if (depth > 0) throw new ClayError('A ")" or "]" is missing.', line);
     if (cur) out.push(cur);
     return out;
   }
 
   // ---------------------------------------------------------------------------
-  // Rechenausdrücke:  2 + 3 * i,  sin(winkel) * 2,  hsl(i * 10)
+  // Expressions:  2 + 3 * i,  sin(angle) * 2,  hsl(i * 10)
   // ---------------------------------------------------------------------------
 
   const DEG = Math.PI / 180;
@@ -234,7 +234,7 @@
   };
   const randint = (a, b) => Math.floor(num(a) + state.rng() * (num(b) - num(a) + 1));
 
-  // Weiches "Rauschen" für Landschaften, Steine, Wellen (Werte 0 bis 1)
+  // Smooth "noise" for landscapes, rocks, waves (values 0 to 1)
   function hash3(x, y, z) {
     let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1440662683)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -252,7 +252,7 @@
       L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w);
   }
   const list = (v) => {
-    if (!Array.isArray(v)) throw new ClayError('Hier wird eine Liste gebraucht, z.B. [1, 2, 3].');
+    if (!Array.isArray(v)) throw new ClayError('A list is needed here, e.g. [1, 2, 3].');
     return v;
   };
   const range = (a, b, st = 1) => {
@@ -260,7 +260,7 @@
     const out = [];
     for (let x = num(a); num(st) > 0 ? x < num(b) : x > num(b); x += num(st)) {
       out.push(Math.round(x * 1e9) / 1e9);
-      if (out.length > 100000) throw new ClayError('range ist zu lang.');
+      if (out.length > 100000) throw new ClayError('range is too long.');
     }
     return out;
   };
@@ -295,9 +295,9 @@
 
   function num(v) {
     if (typeof v === 'boolean') return v ? 1 : 0;
-    if (Array.isArray(v)) throw new ClayError('Hier wird eine Zahl gebraucht, nicht eine Liste. Mit liste[i] bekommst du einen Eintrag.');
-    if (typeof v !== 'number') throw new ClayError(`Hier wird eine Zahl gebraucht, nicht "${v}".`);
-    if (!isFinite(v)) throw new ClayError('Das Ergebnis ist keine gültige Zahl (z.B. durch 0 geteilt?).');
+    if (Array.isArray(v)) throw new ClayError('A number is needed here, not a list. Use list[i] to get one item.');
+    if (typeof v !== 'number') throw new ClayError(`A number is needed here, not "${v}".`);
+    if (!isFinite(v)) throw new ClayError('The result is not a valid number (divided by 0?).');
     return v;
   }
 
@@ -310,7 +310,7 @@
       if (!m) {
         const rest = src.slice(start).trim();
         if (!rest) break;
-        throw new ClayError(`Das Zeichen "${rest[0]}" verstehe ich nicht.`);
+        throw new ClayError(`I don't understand the character "${rest[0]}".`);
       }
       if (m[1] !== undefined) out.push({ t: 'num', v: parseFloat(m[1]) });
       else if (m[2] !== undefined) out.push({ t: 'str', v: m[2] });
@@ -390,7 +390,7 @@
         const op = toks[p++].v;
         const l = a, r = parseUnary();
         if (op === '*') a = (e) => num(l(e)) * num(r(e));
-        else if (op === '/') a = (e) => { const d = num(r(e)); if (d === 0) throw new ClayError('Durch 0 kann man nicht teilen.'); return num(l(e)) / d; };
+        else if (op === '/') a = (e) => { const d = num(r(e)); if (d === 0) throw new ClayError('You can\'t divide by 0.'); return num(l(e)) / d; };
         else a = (e) => num(l(e)) % num(r(e));
       }
       return a;
@@ -414,11 +414,11 @@
       while (isOp(peek(), '[')) {
         p++;
         const base = a, ix = parseOr();
-        if (!isOp(toks[p++], ']')) throw new ClayError(`In "${src}" fehlt eine "]".`);
+        if (!isOp(toks[p++], ']')) throw new ClayError(`A "]" is missing in "${src}".`);
         a = (e) => {
           const L = base(e);
-          if (!Array.isArray(L) && typeof L !== 'string') throw new ClayError('[ ] geht nur bei Listen und Texten.');
-          if (!L.length) throw new ClayError('Die Liste ist leer.');
+          if (!Array.isArray(L) && typeof L !== 'string') throw new ClayError('[ ] only works on lists and texts.');
+          if (!L.length) throw new ClayError('The list is empty.');
           const i = Math.floor(num(ix(e)));
           return L[((i % L.length) + L.length) % L.length];
         };
@@ -433,28 +433,28 @@
           items.push(parseOr());
           while (isOp(peek(), ',')) { p++; items.push(parseOr()); }
         }
-        if (!isOp(toks[p++], ']')) throw new ClayError(`In "${src}" fehlt eine "]".`);
+        if (!isOp(toks[p++], ']')) throw new ClayError(`A "]" is missing in "${src}".`);
         return (e) => items.map((f) => f(e));
       }
-      if (!t) throw new ClayError(`Der Ausdruck "${src}" ist unvollständig.`);
+      if (!t) throw new ClayError(`The expression "${src}" is incomplete.`);
       if (t.t === 'num' || t.t === 'str') { const v = t.v; return () => v; }
       if (isOp(t, '(')) {
         const a = parseOr();
-        if (!isOp(toks[p++], ')')) throw new ClayError(`In "${src}" fehlt eine ")".`);
+        if (!isOp(toks[p++], ')')) throw new ClayError(`A ")" is missing in "${src}".`);
         return a;
       }
       if (t.t === 'id') {
         const name = t.v;
         const lower = name.toLowerCase();
         if (isOp(peek(), '(') && (lower === 'if' || lower === 'wenn')) {
-          // if(bedingung, dann, sonst) – rechnet nur den Teil aus, der gebraucht wird
+          // if(condition, then, else) – only evaluates the part that is needed
           p++;
           const c = parseOr();
-          if (!isOp(toks[p++], ',')) throw new ClayError('So geht es:  if(bedingung, wert1, wert2)');
+          if (!isOp(toks[p++], ',')) throw new ClayError('This is how it works:  if(condition, value1, value2)');
           const a = parseOr();
-          if (!isOp(toks[p++], ',')) throw new ClayError('So geht es:  if(bedingung, wert1, wert2)');
+          if (!isOp(toks[p++], ',')) throw new ClayError('This is how it works:  if(condition, value1, value2)');
           const b = parseOr();
-          if (!isOp(toks[p++], ')')) throw new ClayError(`Bei "${name}(" fehlt eine ")".`);
+          if (!isOp(toks[p++], ')')) throw new ClayError(`A ")" is missing after "${name}(".`);
           return (e) => (c(e) ? a(e) : b(e));
         }
         if (isOp(peek(), '(')) {
@@ -465,37 +465,37 @@
             args.push(parseOr());
             while (isOp(peek(), ',')) { p++; args.push(parseOr()); }
           }
-          if (!isOp(toks[p++], ')')) throw new ClayError(`Bei "${name}(" fehlt eine ")".`);
+          if (!isOp(toks[p++], ')')) throw new ClayError(`A ")" is missing after "${name}(".`);
           if (fn) return (e) => fn(...args.map((a) => a(e)));
           return (e) => callUserFn(e, name, args.map((a) => a(e)));
         }
         if (lower in CONSTANTS) { const v = CONSTANTS[lower]; return () => v; }
         return (e) => e.get(name);
       }
-      throw new ClayError(`"${t.v}" passt an dieser Stelle nicht.`);
+      throw new ClayError(`"${t.v}" doesn't fit here.`);
     }
 
     const fn = parseOr();
-    if (p < toks.length) throw new ClayError(`"${toks[p].v}" passt in "${src}" nicht.`);
+    if (p < toks.length) throw new ClayError(`"${toks[p].v}" doesn't fit in "${src}".`);
     exprCache.set(src, fn);
     return fn;
   }
 
   const evalExpr = (src, env) => compile(src)(env);
 
-  // Eigene Funktionen:  fn hoch(x) = x * x
+  // Custom functions:  fn square(x) = x * x
   function callUserFn(env, name, values) {
     const holder = env.lookup('%' + name.toLowerCase());
     if (!holder) {
       const own = [];
       for (let e = env; e; e = e.parent) for (const k of e.vars.keys()) if (k.startsWith('%')) own.push(k.slice(1));
-      throw new ClayError(`Die Funktion "${name}" gibt es nicht.${suggest(name.toLowerCase(), [...Object.keys(FUNCS), ...own])}`);
+      throw new ClayError(`There is no function "${name}".${suggest(name.toLowerCase(), [...Object.keys(FUNCS), ...own])}`);
     }
     const f = holder.vars.get('%' + name.toLowerCase());
     if (values.length !== f.params.length) {
-      throw new ClayError(`"${f.name}" braucht ${f.params.length} Wert(e) (${f.params.join(', ')}), bekommen hat sie ${values.length}.`);
+      throw new ClayError(`"${f.name}" needs ${f.params.length} value(s) (${f.params.join(', ')}), but got ${values.length}.`);
     }
-    if (++state.fnDepth > 200) throw new ClayError(`"${f.name}" ruft sich zu oft selbst auf.`);
+    if (++state.fnDepth > 200) throw new ClayError(`"${f.name}" calls itself too many times.`);
     try {
       const local = new Env(f.env);
       f.params.forEach((prm, i) => local.def(prm, values[i]));
@@ -506,7 +506,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Variablen
+  // Variables
   // ---------------------------------------------------------------------------
 
   class Env {
@@ -522,7 +522,7 @@
       if (!e) {
         const known = [];
         for (let x = this; x; x = x.parent) for (const k of x.vars.keys()) if (!k.startsWith('@')) known.push(k);
-        throw new ClayError(`Die Variable "${name}" kenne ich nicht.${suggest(name, known)} Lege sie mit "let ${name} = ..." an.`);
+        throw new ClayError(`I don't know the variable "${name}".${suggest(name, known)} Create it with "let ${name} = ...".`);
       }
       return e.vars.get(name);
     }
@@ -531,7 +531,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Parser: Text -> Befehle
+  // Parser: text -> statements
   // ---------------------------------------------------------------------------
 
   const ASSIGN_RE = /^([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)\s*=(?!=)(.*)$/;
@@ -553,10 +553,10 @@
         if (k === 'end' || k === 'else') {
           if (!endWords.includes(k)) {
             throw new ClayError(k === 'end'
-              ? '"end" gehört zu keinem Block (repeat, group, define oder if).'
-              : '"else" geht nur innerhalb von "if".', line);
+              ? '"end" doesn\'t belong to any block (repeat, group, define or if).'
+              : '"else" only works inside "if".', line);
           }
-          if (words.length > 1) throw new ClayError(`Nach "${words[0]}" darf nichts mehr stehen.`, line);
+          if (words.length > 1) throw new ClayError(`Nothing may come after "${words[0]}".`, line);
           return { body, endWord: k };
         }
 
@@ -564,25 +564,25 @@
         if (k === 'let' || (assign && !SHAPES.includes(k) && !BLOCK_WORDS.includes(k))) {
           const rest = k === 'let' ? text.slice(words[0].length).trim() : text;
           const m = ASSIGN_RE.exec(rest);
-          if (!m) throw new ClayError('So legst du eine Variable an:  let name = wert', line);
-          if (!m[2].trim()) throw new ClayError('Nach "=" fehlt ein Wert.', line);
-          if (isReserved(m[1])) throw new ClayError(`"${m[1]}" ist ein Befehlswort und kann kein Variablenname sein.`, line);
+          if (!m) throw new ClayError('This is how you create a variable:  let name = value', line);
+          if (!m[2].trim()) throw new ClayError('A value is missing after "=".', line);
+          if (isReserved(m[1])) throw new ClayError(`"${m[1]}" is a command word and can't be a variable name.`, line);
           body.push({ k: 'let', name: m[1], expr: m[2].trim(), line });
           continue;
         }
 
         if (k === 'repeat' && words.length >= 3 && ['from', 'in'].includes(kw(words[2]))) {
-          // repeat i from 1 to 10 step 2   |   repeat farbe in ["red", "blue"]
+          // repeat i from 1 to 10 step 2   |   repeat c in ["red", "blue"]
           const varName = words[1];
-          if (!isIdent(varName) || isReserved(varName)) throw new ClayError(`"${varName}" geht nicht als Name für den Zähler.`, line);
+          if (!isIdent(varName) || isReserved(varName)) throw new ClayError(`"${varName}" can't be used as the counter name.`, line);
           let stmt;
           if (kw(words[2]) === 'in') {
-            if (words.length !== 4) throw new ClayError('So geht es:  repeat farbe in ["red", "blue"]   (Liste ohne Leerzeichen oder in Klammern)', line);
+            if (words.length !== 4) throw new ClayError('This is how it works:  repeat c in ["red", "blue"]', line);
             stmt = { k: 'each', varName, list: words[3] };
           } else {
             const w = words.slice(3);
             if (w.length < 3 || kw(w[1]) !== 'to' || (w.length !== 3 && (w.length !== 5 || kw(w[3]) !== 'step'))) {
-              throw new ClayError('So geht es:  repeat i from 1 to 10   oder   repeat i from 0 to 1 step 0.1', line);
+              throw new ClayError('This is how it works:  repeat i from 1 to 10   or   repeat i from 0 to 1 step 0.1', line);
             }
             stmt = { k: 'range', varName, from: w[0], to: w[2], step: w[4] || '1' };
           }
@@ -594,11 +594,11 @@
         if (k === 'array') {
           // array 12 rotate 30 as k   ...   end
           let w = words.slice(1);
-          if (!w.length) throw new ClayError('Wie viele Kopien? Zum Beispiel:  array 8 rotate 45', line);
+          if (!w.length) throw new ClayError('How many copies? For example:  array 8 rotate 45', line);
           let varName = null;
           if (w.length >= 3 && kw(w[w.length - 2]) === 'as') {
             varName = w[w.length - 1];
-            if (!isIdent(varName) || isReserved(varName)) throw new ClayError(`"${varName}" geht nicht als Name für den Zähler.`, line);
+            if (!isIdent(varName) || isReserved(varName)) throw new ClayError(`"${varName}" can't be used as the counter name.`, line);
             w = w.slice(0, -2);
           }
           const blk = parseBlock(['end'], line, 'array');
@@ -608,27 +608,27 @@
 
         if (k === 'fn') {
           const m = /^([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)\s*\(([^)]*)\)\s*=(.+)$/.exec(text.slice(words[0].length).trim());
-          if (!m) throw new ClayError('So geht eine eigene Funktion:  fn hoch(x) = x * x', line);
+          if (!m) throw new ClayError('This is how a custom function works:  fn square(x) = x * x', line);
           const params = m[2].split(',').map((x) => x.trim()).filter(Boolean);
-          for (const prm of params) if (!isIdent(prm)) throw new ClayError(`"${prm}" geht nicht als Name für einen Wert.`, line);
-          if (FUNCS[m[1].toLowerCase()]) throw new ClayError(`"${m[1]}" gibt es schon als Funktion. Nimm einen anderen Namen.`, line);
+          for (const prm of params) if (!isIdent(prm)) throw new ClayError(`"${prm}" can't be used as a value name.`, line);
+          if (FUNCS[m[1].toLowerCase()]) throw new ClayError(`"${m[1]}" already exists as a function. Pick another name.`, line);
           body.push({ k: 'fn', name: m[1], params, expr: m[3].trim(), line });
           continue;
         }
 
         if (k === 'repeat') {
           let w = words.slice(1);
-          if (!w.length) throw new ClayError('Wie oft? Zum Beispiel:  repeat 5 as i', line);
+          if (!w.length) throw new ClayError('How many times? For example:  repeat 5 as i', line);
           const count = w[0];
           w = w.slice(1);
           if (w.length && kw(w[0]) === 'times') w = w.slice(1);
           let varName = null;
           if (w.length) {
             if (kw(w[0]) !== 'as' || w.length !== 2 || !isIdent(w[1])) {
-              throw new ClayError('So geht repeat:  repeat 5 as i   (für Rechnungen mit Leerzeichen: repeat (n * 2) as i)', line);
+              throw new ClayError('This is how repeat works:  repeat 5 as i   (for math with spaces: repeat (n * 2) as i)', line);
             }
             varName = w[1];
-            if (isReserved(varName)) throw new ClayError(`"${varName}" ist ein Befehlswort und kann kein Variablenname sein.`, line);
+            if (isReserved(varName)) throw new ClayError(`"${varName}" is a command word and can't be a variable name.`, line);
           }
           const blk = parseBlock(['end'], line, 'repeat');
           body.push({ k: 'repeat', count, varName, body: blk.body, line });
@@ -637,7 +637,7 @@
 
         if (k === 'if') {
           const expr = text.slice(words[0].length).trim();
-          if (!expr) throw new ClayError('Nach "if" fehlt eine Bedingung, z.B.  if i > 3', line);
+          if (!expr) throw new ClayError('A condition is missing after "if", e.g.  if i > 3', line);
           const blk = parseBlock(['end', 'else'], line, 'if');
           let elseBody = [];
           if (blk.endWord === 'else') elseBody = parseBlock(['end'], line, 'if').body;
@@ -653,18 +653,18 @@
 
         if (k === 'define') {
           const name = words[1];
-          if (!name || !isIdent(name)) throw new ClayError('So geht define:  define baum hoehe   ...   end', line);
-          if (isReserved(name) || kw(name) in PROPS) throw new ClayError(`"${name}" ist schon ein Befehlswort. Nimm einen anderen Namen.`, line);
-          // Werte dürfen einen Standardwert haben:  define baum h=2 farbe="green"
+          if (!name || !isIdent(name)) throw new ClayError('This is how define works:  define tree height   ...   end', line);
+          if (isReserved(name) || kw(name) in PROPS) throw new ClayError(`"${name}" is already a command word. Pick another name.`, line);
+          // Values may have a default:  define tree h=2 c="green"
           const params = words.slice(2).map((prm) => {
             const m = /^([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)(?:=(.+))?$/.exec(prm);
-            if (!m || isReserved(m[1])) throw new ClayError(`"${prm}" geht nicht als Name für einen Wert.`, line);
+            if (!m || isReserved(m[1])) throw new ClayError(`"${prm}" can't be used as a value name.`, line);
             return { name: m[1], def: m[2] === undefined ? null : m[2] };
           });
           let seenDefault = false;
           for (const prm of params) {
             if (prm.def !== null) seenDefault = true;
-            else if (seenDefault) throw new ClayError(`"${prm.name}" braucht auch einen Standardwert, weil ein Wert davor einen hat.`, line);
+            else if (seenDefault) throw new ClayError(`"${prm.name}" also needs a default value, because a value before it has one.`, line);
           }
           const blk = parseBlock(['end'], line, 'define');
           body.push({ k: 'define', name, params, body: blk.body, line });
@@ -673,7 +673,7 @@
 
         if (k === 'seed') {
           const expr = text.slice(words[0].length).trim();
-          if (!expr) throw new ClayError('Nach "seed" fehlt eine Zahl, z.B.  seed 42', line);
+          if (!expr) throw new ClayError('A number is missing after "seed", e.g.  seed 42', line);
           body.push({ k: 'seed', expr, line });
           continue;
         }
@@ -691,7 +691,7 @@
             for (const ch of words[w].toLowerCase()) axes['xyz'.indexOf(ch)] = true;
             w++;
           }
-          if (!axes.some(Boolean)) throw new ClayError('Wo soll gespiegelt werden? Zum Beispiel:  mirror x', line);
+          if (!axes.some(Boolean)) throw new ClayError('Mirror along which axis? For example:  mirror x', line);
           const blk = parseBlock(['end'], line, words[0]);
           body.push({ k: 'mirror', axes, words: words.slice(w), body: blk.body, line });
           continue;
@@ -713,13 +713,13 @@
         }
 
         if (k in PROPS) {
-          throw new ClayError(`"${words[0]}" ist eine Eigenschaft und muss hinter einer Form stehen, z.B.  cube ${words[0]} ...`, line);
+          throw new ClayError(`"${words[0]}" is a property and must come after a shape, e.g.  cube ${words[0]} ...`, line);
         }
-        if (!isIdent(words[0])) throw new ClayError(`Eine Zeile muss mit einem Befehl anfangen, nicht mit "${words[0]}".`, line);
+        if (!isIdent(words[0])) throw new ClayError(`A line must start with a command, not with "${words[0]}".`, line);
         body.push({ k: 'call', name: words[0], words: words.slice(1), line });
       }
       if (endWords.length) {
-        throw new ClayError(`Zum "${openWord}" in Zeile ${openLine} fehlt das "end".`, openLine);
+        throw new ClayError(`The "${openWord}" in line ${openLine} is missing its "end".`, openLine);
       }
       return { body, endWord: null };
     }
@@ -728,10 +728,10 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Farben und Materialien
+  // Colors and materials
   // ---------------------------------------------------------------------------
 
-  // Alle Farbnamen aus dem Web (CSS), damit Clay überall gleich funktioniert
+  // All web (CSS) color names, so Clay works the same everywhere
   const CSS_COLORS = new Set(('aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen').split(' '));
   function isCssColor(name) {
     return CSS_COLORS.has(name);
@@ -744,7 +744,7 @@
     if (COLOR_ALIASES[l]) return COLOR_ALIASES[l];
     if (/^(rgb|hsl)\(/.test(l)) return l;
     if (/^[a-z]+$/.test(l) && isCssColor(l)) return l;
-    throw new ClayError(`Die Farbe "${str}" kenne ich nicht.${suggest(l, [...Object.keys(COLOR_ALIASES), ...BASIC_COLORS])}`);
+    throw new ClayError(`I don't know the color "${str}".${suggest(l, [...BASIC_COLORS, ...Object.keys(COLOR_ALIASES)])}`);
   }
 
   function resolveColor(args, env) {
@@ -756,7 +756,7 @@
     if (/^#/.test(w) || (/^[A-Za-zÄÖÜäöüß]+$/.test(w) && !env.has(w))) return colorFromString(w);
     const v = evalExpr(w, env);
     if (typeof v === 'string') return colorFromString(v);
-    throw new ClayError('Eine Farbe ist ein Name (red), ein Code (#ff8800), rgb(255, 0, 0) oder hsl(120).');
+    throw new ClayError('A color is a name (red), a code (#ff8800), rgb(255, 0, 0) or hsl(120).');
   }
 
   function resolveMaterial(word, env) {
@@ -765,13 +765,13 @@
     const l = String(v).toLowerCase();
     const m = MATERIAL_ALIASES[l] || l;
     if (!MATERIALS.includes(m)) {
-      throw new ClayError(`Das Material "${v}" gibt es nicht. Es gibt: ${MATERIALS.join(', ')}.${suggest(l, MATERIALS)}`);
+      throw new ClayError(`There is no material "${v}". Available: ${MATERIALS.join(', ')}.${suggest(l, MATERIALS)}`);
     }
     return m;
   }
 
   // ---------------------------------------------------------------------------
-  // Eigenschaften lesen:  size 2 at 0 1 0 color red
+  // Reading properties:  size 2 at 0 1 0 color red
   // ---------------------------------------------------------------------------
 
   function readProps(words, start, env, allowed) {
@@ -781,23 +781,23 @@
       const w = words[i];
       const k = kw(w);
       if (!(k in PROPS)) {
-        if (!isIdent(w) || env.has(w)) throw new ClayError(`Zu viele Werte: Mit "${w}" weiß ich nichts anzufangen.`);
-        throw new ClayError(`"${w}" kenne ich hier nicht.${suggest(k, allowed)} Möglich: ${allowed.join(', ')}`);
+        if (!isIdent(w) || env.has(w)) throw new ClayError(`Too many values: I don't know what to do with "${w}".`);
+        throw new ClayError(`I don't know "${w}" here.${suggest(k, allowed)} Possible: ${allowed.join(', ')}`);
       }
-      if (!allowed.includes(k)) throw new ClayError(`"${w}" geht hier nicht. Möglich: ${allowed.join(', ')}`);
+      if (!allowed.includes(k)) throw new ClayError(`"${w}" doesn't work here. Possible: ${allowed.join(', ')}`);
       const [min, max] = PROPS[k];
       const args = [];
       i++;
       while (i < words.length && args.length < max) {
         const next = words[i];
         const nk = kw(next);
-        // Ein Eigenschaftswort beendet die Werte – außer es ist eine eigene Variable
+        // A property word ends the values – unless it is a user variable
         if (nk in PROPS && !env.has(next)) break;
         args.push(next);
         i++;
       }
-      if (args.length < min) throw new ClayError(`Nach "${w}" ${min === 1 ? 'fehlt ein Wert' : 'müssen ' + min + ' Werte stehen'}.`);
-      if (min === 1 && max === 3 && args.length === 2) throw new ClayError(`"${w}" braucht 1 oder 3 Werte, nicht 2.`);
+      if (args.length < min) throw new ClayError(`"${w}" needs ${min === 1 ? 'a value' : min + ' values'}.`);
+      if (min === 1 && max === 3 && args.length === 2) throw new ClayError(`"${w}" needs 1 or 3 values, not 2.`);
 
       if (k === 'color') props.color = resolveColor(args, env);
       else if (k === 'material') props.material = resolveMaterial(args[0], env);
@@ -807,7 +807,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Ausführen
+  // Running
   // ---------------------------------------------------------------------------
 
   const LIMITS = { shapes: 20000, steps: 1000000, depth: 40 };
@@ -854,8 +854,8 @@
     for (const [p, v] of Object.entries(d)) {
       if (typeof v !== 'number') continue;
       if (p === 'top' || p === 'round') {
-        if (v < 0) throw new ClayError(`"${p}" darf nicht kleiner als 0 sein (ist ${v}).`);
-      } else if (v <= 0) throw new ClayError(`"${p}" muss größer als 0 sein (ist ${v}).`);
+        if (v < 0) throw new ClayError(`"${p}" can't be less than 0 (it is ${v}).`);
+      } else if (v <= 0) throw new ClayError(`"${p}" must be greater than 0 (it is ${v}).`);
     }
     if (d.round && (shape === 'cube' || shape === 'box')) {
       d.round = Math.min(d.round, Math.min(d.width, d.height, d.depth) / 2 - 1e-4);
@@ -873,18 +873,18 @@
     let shapes = 0;
 
     function execBlock(stmts, ctx) {
-      // "define" gilt im ganzen Block, auch vor der Zeile, in der es steht
+      // "define" applies to the whole block, even before the line it is on
       for (const s of stmts) {
         if (s.k === 'define') ctx.env.def('@' + s.name.toLowerCase(), { name: s.name, params: s.params, body: s.body, env: ctx.env });
         if (s.k === 'fn') ctx.env.def('%' + s.name.toLowerCase(), { name: s.name, params: s.params, expr: s.expr, env: ctx.env });
       }
       for (const s of stmts) {
-        if (++steps > LIMITS.steps) throw new ClayError('Das sind zu viele Schritte – ist eine Schleife zu groß?', s.line);
+        if (++steps > LIMITS.steps) throw new ClayError('Too many steps – is a loop too big?', s.line);
         try {
           execStmt(s, ctx);
         } catch (err) {
           if (err instanceof ClayError) { if (err.line == null) err.line = s.line; throw err; }
-          if (err instanceof RangeError) throw new ClayError('Zu tief verschachtelt.', s.line);
+          if (err instanceof RangeError) throw new ClayError('Nested too deeply.', s.line);
           throw new ClayError(err.message, s.line);
         }
       }
@@ -898,11 +898,11 @@
     }
 
     function countShape() {
-      if (++shapes > LIMITS.shapes) throw new ClayError(`Mehr als ${LIMITS.shapes} Formen – das wird zu langsam.`);
+      if (++shapes > LIMITS.shapes) throw new ClayError(`More than ${LIMITS.shapes} shapes – that would get too slow.`);
     }
 
     function push(ctx, node) {
-      if (!ctx.out) throw new ClayError(`In "${ctx.pointShape}" dürfen nur "point"-Zeilen stehen (und let, repeat, if).`);
+      if (!ctx.out) throw new ClayError(`Only "point" lines (and let, repeat, if) are allowed inside "${ctx.pointShape}".`);
       ctx.out.push(node);
     }
 
@@ -912,8 +912,8 @@
         case 'fn': return;
         case 'range': {
           const a = num(evalExpr(s.from, ctx.env)), b = num(evalExpr(s.to, ctx.env)), st = num(evalExpr(s.step, ctx.env));
-          if (st === 0) throw new ClayError('"step" darf nicht 0 sein.');
-          if (Math.abs((b - a) / st) > 100000) throw new ClayError('Diese Schleife ist zu lang (höchstens 100000 Runden).');
+          if (st === 0) throw new ClayError('"step" can\'t be 0.');
+          if (Math.abs((b - a) / st) > 100000) throw new ClayError('This loop is too long (at most 100000 rounds).');
           const eps = Math.abs(st) * 1e-9;
           for (let x = a; st > 0 ? x <= b + eps : x >= b - eps; x += st) {
             const c = child(ctx);
@@ -934,13 +934,13 @@
         }
         case 'array': {
           const n = Math.floor(num(evalExpr(s.count, ctx.env)));
-          if (n > 10000) throw new ClayError('array geht höchstens bis 10000 Kopien.');
+          if (n > 10000) throw new ClayError('array allows at most 10000 copies.');
           const props = readProps(s.words, 0, ctx.env, ['at', 'rotate', 'scale']);
           const step = transformOf(props);
           const node = { type: 'group', name: 'array', children: [], line: s.line, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
           for (let k = 0; k < n; k++) {
             const copy = {
-              type: 'group', name: 'Kopie ' + (k + 1), children: [], line: s.line,
+              type: 'group', name: 'Copy ' + (k + 1), children: [], line: s.line,
               position: step.position.map((v) => v * k),
               rotation: step.rotation.map((v) => v * k),
               scale: step.scale.map((v) => Math.pow(v, k)),
@@ -972,10 +972,10 @@
           if (s.shape === 'text') {
             const w = s.words[0];
             if (w === undefined || (kw(w) in PROPS && !ctx.env.has(w))) {
-              throw new ClayError('Welcher Text? Zum Beispiel:  text "Hallo" size 1');
+              throw new ClayError('Which text? For example:  text "Hello" size 1');
             }
             content = String(evalExpr(w, ctx.env));
-            if (!content.trim()) throw new ClayError('Der Text ist leer.');
+            if (!content.trim()) throw new ClayError('The text is empty.');
             start = 1;
           }
           const props = readProps(s.words, start, ctx.env, allowed);
@@ -992,10 +992,10 @@
           execBlock(s.body, c);
           const need = s.shape === 'extrude' ? 3 : 2;
           if (c.points.length < need) {
-            throw new ClayError(`"${s.shape}" braucht mindestens ${need} Punkte (point-Zeilen), hat aber ${c.points.length}.`);
+            throw new ClayError(`"${s.shape}" needs at least ${need} points (point lines), but has ${c.points.length}.`);
           }
           if (s.shape === 'lathe' && c.points.some((p) => p[0] < 0)) {
-            throw new ClayError('Bei "lathe" muss der erste Wert jedes Punkts (der Abstand zur Mitte) 0 oder mehr sein.');
+            throw new ClayError('In "lathe" the first value of each point (the distance from the center) must be 0 or more.');
           }
           countShape();
           const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
@@ -1004,10 +1004,10 @@
           return;
         }
         case 'point': {
-          if (!ctx.points) throw new ClayError('"point" geht nur innerhalb von lathe, extrude oder pipe.');
+          if (!ctx.points) throw new ClayError('"point" only works inside lathe, extrude or pipe.');
           const vals = s.words.map((w) => num(evalExpr(w, ctx.env)));
           if (vals.length !== ctx.pointDim) {
-            throw new ClayError(`In "${ctx.pointShape}" braucht jeder Punkt ${ctx.pointDim} Zahlen (${ctx.pointDim === 2 ? 'x y' : 'x y z'}), nicht ${vals.length}.`);
+            throw new ClayError(`In "${ctx.pointShape}" every point needs ${ctx.pointDim} numbers (${ctx.pointDim === 2 ? 'x y' : 'x y z'}), not ${vals.length}.`);
           }
           ctx.points.push(vals);
           return;
@@ -1018,22 +1018,22 @@
           const node = Object.assign({ type: s.k, children: [], line: s.line }, transformOf(props));
           if (s.k === 'csg') {
             node.op = s.shape;
-            // Farbe/Material direkt am Block färben das ganze Ergebnis einheitlich
+            // Color/material on the block itself paints the whole result the same
             node.override = props.color || props.material || props.opacity ? styleOf(ctx.style, props) : null;
           } else {
             node.axes = s.axes;
           }
           execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children }));
           if (s.k === 'csg' && s.shape !== 'union' && node.children.length < 2) {
-            throw new ClayError(`"${s.shape}" braucht mindestens 2 Formen: die erste, und was davon ${s.shape === 'subtract' ? 'abgezogen' : 'geschnitten'} wird.`);
+            throw new ClayError(`"${s.shape}" needs at least 2 shapes: the first one, and what gets ${s.shape === 'subtract' ? 'subtracted from' : 'intersected with'} it.`);
           }
-          if (s.k === 'csg' && node.children.length === 0) throw new ClayError('"union" braucht mindestens eine Form.');
+          if (s.k === 'csg' && node.children.length === 0) throw new ClayError('"union" needs at least one shape.');
           push(ctx, node);
           return;
         }
         case 'repeat': {
           const n = Math.floor(num(evalExpr(s.count, ctx.env)));
-          if (n > 100000) throw new ClayError('repeat geht höchstens bis 100000.');
+          if (n > 100000) throw new ClayError('repeat allows at most 100000.');
           for (let k = 0; k < n; k++) {
             const c = child(ctx);
             if (s.varName) c.env.def(s.varName, k);
@@ -1058,7 +1058,7 @@
           if (!holder) {
             const defs = [];
             for (let e = ctx.env; e; e = e.parent) for (const key of e.vars.keys()) if (key.startsWith('@')) defs.push(e.vars.get(key).name);
-            throw new ClayError(`Den Befehl "${s.name}" kenne ich nicht.${suggest(s.name, [...SHAPES, ...STATEMENT_WORDS, ...BLOCK_WORDS, ...Object.keys(ALIASES), ...defs])}`);
+            throw new ClayError(`I don't know the command "${s.name}".${suggest(s.name, [...SHAPES, ...STATEMENT_WORDS, ...BLOCK_WORDS, ...Object.keys(ALIASES), ...defs])}`);
           }
           const def = holder.vars.get('@' + s.name.toLowerCase());
           let i = 0;
@@ -1072,16 +1072,16 @@
           const required = def.params.filter((prm) => prm.def === null).length;
           if (args.length < required) {
             const names = def.params.map((prm) => (prm.def === null ? prm.name : `${prm.name}=${prm.def}`)).join(', ');
-            throw new ClayError(`"${def.name}" braucht mindestens ${required} Wert(e) (${names}) – bekommen hat es ${args.length}.`);
+            throw new ClayError(`"${def.name}" needs at least ${required} value(s) (${names}), but got ${args.length}.`);
           }
           const values = args.map((a) => evalExpr(a, ctx.env));
           for (let d = args.length; d < def.params.length; d++) values.push(evalExpr(def.params[d].def, def.env));
-          if (ctx.depth + 1 > LIMITS.depth) throw new ClayError(`"${def.name}" ruft sich zu oft selbst auf.`);
+          if (ctx.depth + 1 > LIMITS.depth) throw new ClayError(`"${def.name}" calls itself too many times.`);
           const env = new Env(def.env);
           def.params.forEach((prm, idx) => env.def(prm.name, values[idx]));
           if (ctx.points) {
-            // Innerhalb von lathe/extrude/pipe darf ein eigener Befehl Punkte liefern
-            if (i < s.words.length) throw new ClayError(`Mit "${s.words[i]}" weiß ich hier nichts anzufangen.`);
+            // Inside lathe/extrude/pipe a custom command may produce points
+            if (i < s.words.length) throw new ClayError(`I don't know what to do with "${s.words[i]}" here.`);
             execBlock(def.body, Object.assign({}, ctx, { env, depth: ctx.depth + 1 }));
             return;
           }
@@ -1099,7 +1099,7 @@
     return { nodes, shapes };
   }
 
-  // Für Einrückung im Editor: beginnt die Zeile einen Block?
+  // For indentation in the editor: does the line start a block?
   function opensBlock(lineText) {
     const t = stripComment(lineText).trim();
     if (!t) return false;
@@ -1107,8 +1107,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Für den Editor: eine Eigenschaft in einer Zeile ändern, z.B. "at" nachdem
-  // ein Objekt mit der Maus verschoben wurde.
+  // For the editor: change one property in a line, e.g. "at" after
+  // an object was moved with the mouse.
   // ---------------------------------------------------------------------------
 
   const LITERAL = /^[-+]?(\d+\.?\d*|\.\d+)$/;
@@ -1132,7 +1132,7 @@
   }
 
   const lineProp = {
-    // Darf die Eigenschaft geändert werden? (Nein, wenn dort gerechnet wird, z.B. "at x 0 0")
+    // May the property be changed? (No if it contains math, e.g. "at x 0 0")
     editable(lineText, prop) {
       const info = lineInfo(lineText);
       if (!info || !info.words.length) return false;
@@ -1146,7 +1146,7 @@
       const f = info && findProp(info.words, prop);
       return f ? f.args : null;
     },
-    // values = Liste von Wörtern, oder null zum Entfernen
+    // values = list of words, or null to remove
     set(lineText, prop, values) {
       const info = lineInfo(lineText);
       if (!info) return null;

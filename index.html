@@ -1,43 +1,43 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ClayStudio – 3D-Modelle mit Code</title>
+<title>ClayStudio – 3D models with code</title>
 <link rel="stylesheet" href="style.css">
 <script src="clay.js"></script>
 <script src="examples.js"></script>
 <script src="templates.js"></script>
 </head>
 <body>
-<div id="loading"><div class="logo-mark big"></div><b>ClayStudio</b><span>wird geladen …</span><i></i></div>
+<div id="loading"><div class="logo-mark big"></div><b>ClayStudio</b><span>loading …</span><i></i></div>
 
 <header>
-  <div class="logo"><div class="logo-mark"></div>ClayStudio <small>3D mit Code</small></div>
-  <input id="title" value="Mein Modell" title="Name deines Modells (für Speichern und Export)">
+  <div class="logo"><div class="logo-mark"></div>ClayStudio <small>3D with code</small></div>
+  <input id="title" value="My Model" title="Name of your model (used for saving and exporting)">
   <div class="spacer"></div>
 
-  <select id="examples" title="Beispiel laden">
-    <option value="">Beispiele …</option>
+  <select id="examples" title="Load an example">
+    <option value="">Examples …</option>
   </select>
 
-  <button class="btn" id="btn-new" title="Leeres Modell">Neu</button>
-  <button class="btn" id="btn-open" title="Eine .clay-Datei öffnen">Öffnen</button>
-  <button class="btn" id="btn-save" title="Als .clay-Datei speichern (Strg+S)">Speichern</button>
+  <button class="btn" id="btn-new" title="Empty model">New</button>
+  <button class="btn" id="btn-open" title="Open a .clay file">Open</button>
+  <button class="btn" id="btn-save" title="Save as a .clay file (Ctrl+S)">Save</button>
 
   <details class="menu" id="export-menu">
     <summary class="btn primary">Export ▾</summary>
     <div class="menu-list">
-      <button data-export="stl">STL<small>für 3D-Drucker</small></button>
-      <button data-export="obj">OBJ<small>für Blender und andere Programme</small></button>
-      <button data-export="glb">GLB<small>mit Farben, für Web, Blender, Roblox</small></button>
-      <button data-export="png">PNG-Bild<small>Screenshot vom 3D-Bild</small></button>
+      <button data-export="stl">STL<small>for 3D printers</small></button>
+      <button data-export="obj">OBJ<small>for Blender and other apps</small></button>
+      <button data-export="glb">GLB<small>with colors, for web, Blender, Roblox</small></button>
+      <button data-export="png">PNG image<small>screenshot of the 3D view</small></button>
     </div>
   </details>
 
-  <button class="btn" id="btn-add" title="Neues Objekt hinzufügen (Umschalt+A)">＋ Hinzufügen</button>
-  <button class="btn claude" id="btn-claude" title="Claude mit ClayStudio verbinden (MCP)">✦ Claude</button>
-  <button class="btn" id="btn-help" title="Alle Befehle (F1)">Hilfe</button>
+  <button class="btn" id="btn-add" title="Add a new object (Shift+A)">＋ Add</button>
+  <button class="btn claude" id="btn-claude" title="Connect Claude to ClayStudio (MCP)">✦ Claude</button>
+  <button class="btn" id="btn-help" title="All commands (F1)">Help</button>
   <input type="file" id="file-input" accept=".clay,.txt" hidden>
 </header>
 
@@ -47,171 +47,171 @@
       <div id="gutter"></div>
       <div id="code-area">
         <pre id="highlight" aria-hidden="true"></pre>
-        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Clay-Code"></textarea>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Clay code"></textarea>
       </div>
     </div>
   </section>
 
-  <div id="divider" class="divider" title="Ziehen, um die Größe zu ändern"></div>
+  <div id="divider" class="divider" title="Drag to resize"></div>
 
   <section id="view">
     <div id="vbar">
-      <div class="seg" id="tool-seg" title="Werkzeug">
-        <button data-tool="select" class="on" title="Auswählen (Esc)">⬚</button>
-        <button data-tool="translate" title="Verschieben (G)">✥</button>
-        <button data-tool="rotate" title="Drehen (R)">⟳</button>
-        <button data-tool="scale" title="Skalieren (S)">⤡</button>
+      <div class="seg" id="tool-seg" title="Tool">
+        <button data-tool="select" class="on" title="Select (Esc)">⬚</button>
+        <button data-tool="translate" title="Move (G)">✥</button>
+        <button data-tool="rotate" title="Rotate (R)">⟳</button>
+        <button data-tool="scale" title="Scale (S)">⤡</button>
       </div>
       <span class="sep"></span>
-      <div class="seg" id="view-seg" title="Ansicht">
-        <button data-view="front" title="Vorne (1)">Vorne</button>
-        <button data-view="right" title="Rechts (3)">Rechts</button>
-        <button data-view="top" title="Oben (7)">Oben</button>
-        <button data-view="iso" title="Schräg (0)">3D</button>
+      <div class="seg" id="view-seg" title="View">
+        <button data-view="front" title="Front (1)">Front</button>
+        <button data-view="right" title="Right (3)">Right</button>
+        <button data-view="top" title="Top (7)">Top</button>
+        <button data-view="iso" title="Angled (0)">3D</button>
       </div>
-      <button class="vbtn" id="btn-ortho" title="Perspektive / Orthografisch (5)">Persp</button>
+      <button class="vbtn" id="btn-ortho" title="Perspective / Orthographic (5)">Persp</button>
       <span class="sep"></span>
-      <div class="seg" id="shade-seg" title="Darstellung (Z)">
-        <button data-shade="wire" title="Drahtgitter">◯</button>
-        <button data-shade="solid" title="Einfarbig">◐</button>
+      <div class="seg" id="shade-seg" title="Shading (Z)">
+        <button data-shade="wire" title="Wireframe">◯</button>
+        <button data-shade="solid" title="Solid">◐</button>
         <button data-shade="material" class="on" title="Material">●</button>
-        <button data-shade="xray" title="Röntgen">◌</button>
+        <button data-shade="xray" title="X-ray">◌</button>
       </div>
       <span class="sep"></span>
-      <button class="vbtn" id="btn-grid" title="Raster an/aus">Raster</button>
-      <button class="vbtn" id="btn-snap" title="Einrasten beim Verschieben (Strg gedrückt halten geht auch)">Einrasten</button>
-      <button class="vbtn" id="btn-spin" title="Modell langsam drehen">Drehen</button>
+      <button class="vbtn" id="btn-grid" title="Grid on/off">Grid</button>
+      <button class="vbtn" id="btn-snap" title="Snap while moving (holding Ctrl works too)">Snap</button>
+      <button class="vbtn" id="btn-spin" title="Slowly spin the model">Spin</button>
       <div class="spacer"></div>
-      <button class="vbtn" id="btn-fit" title="Alles zeigen (Pos1) – mit Auswahl: Auswahl zeigen (.)">⤢ Zentrieren</button>
+      <button class="vbtn" id="btn-fit" title="Show everything (Home) – with a selection: show selection (.)">⤢ Frame</button>
     </div>
     <div id="viewport">
-    <div class="hint">Links: drehen · Rechts: schieben · Rad: zoomen · Klick: auswählen · G/R/S: verschieben/drehen/skalieren · Umschalt+A: hinzufügen</div>
+    <div class="hint">Left: orbit · Right: pan · Wheel: zoom · Click: select · G/R/S: move/rotate/scale · Shift+A: add</div>
 
     <aside id="help">
       <button class="btn close" id="help-close">✕</button>
-      <h2>Clay – Spickzettel</h2>
-      <p>Jede Zeile ist ein Befehl. Erst kommt die <b>Form</b>, dann ihre <b>Eigenschaften</b>. Das Modell wird beim Tippen sofort neu gebaut.</p>
+      <h2>Clay – Cheat Sheet</h2>
+      <p>Every line is a command. First comes the <b>shape</b>, then its <b>properties</b>. The model rebuilds instantly as you type.</p>
       <pre>color red
 cube size 2 at 0 1 0
 sphere radius 0.5 at 0 2.5 0 color gold</pre>
 
-      <h3>Formen</h3>
+      <h3>Shapes</h3>
       <table>
-        <tr><td>cube</td><td>Würfel – <code>size</code> (oder width/height/depth)</td></tr>
-        <tr><td>box</td><td>Quader – <code>width height depth</code></td></tr>
-        <tr><td>sphere</td><td>Kugel – <code>radius</code></td></tr>
-        <tr><td>cylinder</td><td>Zylinder – <code>radius height</code>, <code>top</code> = Radius oben</td></tr>
-        <tr><td>cone</td><td>Kegel – <code>radius height</code></td></tr>
-        <tr><td>pyramid</td><td>Pyramide – <code>width height</code></td></tr>
-        <tr><td>torus</td><td>Ring/Donut – <code>radius tube</code></td></tr>
-        <tr><td>capsule</td><td>Kapsel – <code>radius height</code></td></tr>
-        <tr><td>gem</td><td>Edelstein – <code>radius</code></td></tr>
-        <tr><td>plane</td><td>Flache Platte (Boden) – <code>width depth</code></td></tr>
-        <tr><td>text "Hi"</td><td>3D-Schrift – <code>size depth round</code></td></tr>
+        <tr><td>cube</td><td>Cube – <code>size</code> (or width/height/depth)</td></tr>
+        <tr><td>box</td><td>Box – <code>width height depth</code></td></tr>
+        <tr><td>sphere</td><td>Sphere – <code>radius</code></td></tr>
+        <tr><td>cylinder</td><td>Cylinder – <code>radius height</code>, <code>top</code> = top radius</td></tr>
+        <tr><td>cone</td><td>Cone – <code>radius height</code></td></tr>
+        <tr><td>pyramid</td><td>Pyramid – <code>width height</code></td></tr>
+        <tr><td>torus</td><td>Ring/donut – <code>radius tube</code></td></tr>
+        <tr><td>capsule</td><td>Capsule – <code>radius height</code></td></tr>
+        <tr><td>gem</td><td>Gem – <code>radius</code></td></tr>
+        <tr><td>plane</td><td>Flat plate (ground) – <code>width depth</code></td></tr>
+        <tr><td>text "Hi"</td><td>3D text – <code>size depth round</code></td></tr>
       </table>
-      <p><code>cube size 2 round 0.2</code> macht runde Kanten.</p>
+      <p><code>cube size 2 round 0.2</code> gives rounded edges.</p>
 
-      <h3>Formen verrechnen</h3>
-      <pre>subtract            // erste Form minus den Rest
+      <h3>Combining shapes</h3>
+      <pre>subtract            // first shape minus the rest
   cube size 2 round 0.2
   sphere radius 1.3
 end</pre>
       <table>
-        <tr><td>union</td><td>Alles zu einer Form verschmelzen</td></tr>
-        <tr><td>subtract</td><td>Löcher machen: erste Form minus alle anderen</td></tr>
-        <tr><td>intersect</td><td>Nur behalten, wo sich alle überlappen</td></tr>
+        <tr><td>union</td><td>Merge everything into one shape</td></tr>
+        <tr><td>subtract</td><td>Make holes: first shape minus all others</td></tr>
+        <tr><td>intersect</td><td>Keep only where all shapes overlap</td></tr>
       </table>
-      <p>Die Löcher bekommen die Farbe der abgezogenen Form. <code>subtract color red</code> färbt alles gleich.</p>
+      <p>Holes get the color of the subtracted shape. <code>subtract color red</code> paints everything the same.</p>
 
-      <h3>Spiegeln</h3>
-      <pre>mirror x            // baut eine Seite, die andere kommt von selbst
+      <h3>Mirror</h3>
+      <pre>mirror x            // build one side, the other appears by itself
   sphere at 1 2 0.5
 end</pre>
-      <p>Auch <code>mirror z</code> oder <code>mirror x z</code> (4-fach).</p>
+      <p>Also <code>mirror z</code> or <code>mirror x z</code> (4 copies).</p>
 
-      <h3>Formen aus Punkten</h3>
-      <pre>lathe               // Drehform (Vase, Flasche, Schachfigur)
-  point 0 0         // Abstand zur Mitte, Höhe
+      <h3>Shapes from points</h3>
+      <pre>lathe               // spun shape (vase, bottle, chess piece)
+  point 0 0         // distance from center, height
   point 1 0
   point 0.5 2
 end
 
-extrude depth 0.3   // Umriss mit Dicke (Stern, Flügel, Logo)
+extrude depth 0.3   // outline with thickness (star, wing, logo)
   point 0 0
   point 2 0
   point 1 1.5
 end
 
-pipe radius 0.1     // Rohr entlang einer Kurve (x y z)
+pipe radius 0.1     // tube along a curve (x y z)
   point 0 0 0
   point 1 2 0
   point 3 2 1
 end</pre>
-      <p>Punkte kann man auch mit <code>repeat</code> berechnen!</p>
+      <p>Points can be computed with <code>repeat</code> too!</p>
 
-      <h3>Eigenschaften</h3>
+      <h3>Properties</h3>
       <table>
-        <tr><td>at x y z</td><td>Position (Mitte der Form). y ist oben.</td></tr>
-        <tr><td>size s</td><td>Größe. Auch <code>size 1 2 3</code></td></tr>
-        <tr><td>rotate y</td><td>Drehen in Grad. Auch <code>rotate x y z</code></td></tr>
-        <tr><td>scale s</td><td>Strecken. Auch <code>scale x y z</code></td></tr>
+        <tr><td>at x y z</td><td>Position (center of the shape). y is up.</td></tr>
+        <tr><td>size s</td><td>Size. Also <code>size 1 2 3</code></td></tr>
+        <tr><td>rotate y</td><td>Rotate in degrees. Also <code>rotate x y z</code></td></tr>
+        <tr><td>scale s</td><td>Stretch. Also <code>scale x y z</code></td></tr>
         <tr><td>color c</td><td><code>red</code>, <code>#ff8800</code>, <code>rgb(255,0,0)</code>, <code>hsl(120)</code></td></tr>
         <tr><td>material m</td><td><code>normal matte shiny metal glass glow</code></td></tr>
-        <tr><td>opacity o</td><td>Durchsichtigkeit von 0 bis 1</td></tr>
-        <tr><td>segments n</td><td>Wie rund (z.B. <code>cylinder segments 6</code> = Sechseck)</td></tr>
+        <tr><td>opacity o</td><td>Transparency from 0 to 1</td></tr>
+        <tr><td>segments n</td><td>How round (e.g. <code>cylinder segments 6</code> = hexagon)</td></tr>
       </table>
-      <p><code>color</code>, <code>material</code> und <code>opacity</code> allein in einer Zeile gelten für alle folgenden Formen.</p>
+      <p><code>color</code>, <code>material</code> and <code>opacity</code> alone on a line apply to all following shapes.</p>
 
-      <h3>Variablen &amp; Rechnen</h3>
-      <pre>let hoch = 3
-cube size 1 at 0 (hoch + 0.5) 0</pre>
-      <p>Rechnungen mit Leerzeichen kommen in Klammern. Es gibt <code>+ - * / % ^</code> und
-      <code>sin cos tan sqrt abs floor round min max random(a,b) randint(a,b) rgb hsl</code>. Winkel sind in Grad.</p>
+      <h3>Variables &amp; math</h3>
+      <pre>let tall = 3
+cube size 1 at 0 (tall + 0.5) 0</pre>
+      <p>Math with spaces goes in parentheses. There is <code>+ - * / % ^</code> and
+      <code>sin cos tan sqrt abs floor round min max random(a,b) randint(a,b) rgb hsl</code>. Angles are in degrees.</p>
 
-      <h3>Wiederholen</h3>
+      <h3>Loops</h3>
       <pre>repeat 10 as i
   cube at (i * 1.5) 0.5 0 color hsl(i * 36)
 end</pre>
-      <p><code>i</code> zählt von 0 bis 9.</p>
+      <p><code>i</code> counts from 0 to 9.</p>
 
-      <h3>Wenn … sonst</h3>
+      <h3>If … else</h3>
       <pre>if i % 2 == 0
   cube
 else
   sphere
 end</pre>
-      <p>Vergleiche: <code>== != &lt; &gt; &lt;= &gt;=</code>, verbinden mit <code>and or not</code>.</p>
+      <p>Comparisons: <code>== != &lt; &gt; &lt;= &gt;=</code>, combine with <code>and or not</code>.</p>
 
-      <h3>Gruppen</h3>
+      <h3>Groups</h3>
       <pre>group at 5 0 0 rotate 45
   cube
   sphere at 0 1 0
 end</pre>
-      <p>Alles in der Gruppe wird zusammen verschoben, gedreht und skaliert.</p>
+      <p>Everything in the group is moved, rotated and scaled together.</p>
 
-      <h3>Eigene Befehle</h3>
-      <pre>define baum h
+      <h3>Custom commands</h3>
+      <pre>define tree h
   cylinder radius 0.2 height h at 0 (h / 2) 0 color sienna
   cone radius 1 height 2 at 0 (h + 1) 0 color green
 end
 
-baum 2 at 0 0 0
-baum 3 at 4 0 0 scale 1.5</pre>
+tree 2 at 0 0 0
+tree 3 at 4 0 0 scale 1.5</pre>
 
-      <h3>Zufall</h3>
-      <p><code>random(1, 5)</code> ist eine Zufallszahl. Mit <code>seed 42</code> bekommst du andere (aber immer gleiche) Zufallszahlen.</p>
+      <h3>Randomness</h3>
+      <p><code>random(1, 5)</code> is a random number. <code>seed 42</code> gives you different (but always the same) random numbers.</p>
 
-      <h3>Schnell viele Kopien: array</h3>
-      <pre>array 12 rotate 30          // 12 Kopien im Kreis
+      <h3>Many copies fast: array</h3>
+      <pre>array 12 rotate 30          // 12 copies in a circle
   cube at 3 0.5 0
 end
 
-array 20 at 0 0.25 0 rotate 18 as k   // Wendeltreppe
+array 20 at 0 0.25 0 rotate 18 as k   // spiral staircase
   box width 2 height 0.1 depth 0.6 at 1 0 0 color hsl(k * 18)
 end</pre>
-      <p>Jede Kopie wird um <code>at</code>/<code>rotate</code> weiter verschoben und gedreht, bei <code>scale</code> jedes Mal mal den Wert.</p>
+      <p>Each copy is moved and rotated further by <code>at</code>/<code>rotate</code>, and multiplied by <code>scale</code> each time.</p>
 
-      <h3>Mehr Schleifen</h3>
+      <h3>More loops</h3>
       <pre>repeat x from -2 to 2 step 0.5
   sphere radius 0.2 at x 1 0
 end
@@ -219,71 +219,71 @@ repeat c in ["red", "gold", "teal"]
   cube color c
 end</pre>
 
-      <h3>Listen</h3>
-      <pre>let farben = ["red", "orange", "gold"]
+      <h3>Lists</h3>
+      <pre>let colors = ["red", "orange", "gold"]
 repeat 9 as i
-  cube at i 0.5 0 color farben[i]   // fängt hinten wieder vorne an
+  cube at i 0.5 0 color colors[i]   // wraps around at the end
 end</pre>
-      <p>Funktionen dazu: <code>len(liste)</code>, <code>pick(liste)</code> (zufällig), <code>range(5)</code> = [0,1,2,3,4].</p>
+      <p>Helpers: <code>len(list)</code>, <code>pick(list)</code> (random), <code>range(5)</code> = [0,1,2,3,4].</p>
 
-      <h3>Eigene Funktionen &amp; Standardwerte</h3>
-      <pre>fn welle(x) = sin(x * 30) * 0.5 + 1
-define turm h=3 c="gray"
+      <h3>Custom functions &amp; default values</h3>
+      <pre>fn wave(x) = sin(x * 30) * 0.5 + 1
+define tower h=3 c="gray"
   cylinder radius 0.5 height h at 0 (h / 2) 0 color c
 end
-turm             // h=3, grau
-turm 5 "red"</pre>
-      <p>Auch: <code>if(bedingung, a, b)</code>, <code>lerp(a, b, t)</code>, <code>clamp(x, a, b)</code>, <code>noise(x, y)</code> (weiches Rauschen für Landschaften), <code>atan2</code>.</p>
+tower            // h=3, gray
+tower 5 "red"</pre>
+      <p>Also: <code>if(condition, a, b)</code>, <code>lerp(a, b, t)</code>, <code>clamp(x, a, b)</code>, <code>noise(x, y)</code> (smooth noise for landscapes), <code>atan2</code>.</p>
 
-      <h3>Wie in Blender</h3>
+      <h3>Like Blender</h3>
       <table>
-        <tr><td>Klick</td><td>Objekt auswählen (Alt+Klick: ganze Gruppe)</td></tr>
-        <tr><td>G / R / S</td><td>Verschieben / Drehen / Skalieren mit dem Pfeil-Werkzeug – der Code ändert sich mit</td></tr>
-        <tr><td>Strg halten</td><td>Einrasten (0.5er-Schritte, 15°)</td></tr>
-        <tr><td>Umschalt+A</td><td>Objekt hinzufügen</td></tr>
-        <tr><td>Umschalt+D</td><td>Duplizieren</td></tr>
-        <tr><td>X / Entf</td><td>Löschen</td></tr>
-        <tr><td>H / Alt+H</td><td>Verstecken / alles zeigen</td></tr>
-        <tr><td>1 / 3 / 7</td><td>Ansicht vorne / rechts / oben (mit Strg: von der anderen Seite)</td></tr>
-        <tr><td>5</td><td>Perspektive ↔ Orthografisch</td></tr>
-        <tr><td>Z</td><td>Darstellung wechseln (Material, Einfarbig, Draht, Röntgen)</td></tr>
-        <tr><td>Pos1 / .</td><td>Alles zeigen / Auswahl zeigen</td></tr>
-        <tr><td>Esc</td><td>Auswahl aufheben</td></tr>
+        <tr><td>Click</td><td>Select an object (Alt+click: whole group)</td></tr>
+        <tr><td>G / R / S</td><td>Move / rotate / scale with the gizmo – the code changes with it</td></tr>
+        <tr><td>Hold Ctrl</td><td>Snap (0.5 steps, 15°)</td></tr>
+        <tr><td>Shift+A</td><td>Add object</td></tr>
+        <tr><td>Shift+D</td><td>Duplicate</td></tr>
+        <tr><td>X / Del</td><td>Delete</td></tr>
+        <tr><td>H / Alt+H</td><td>Hide / show all</td></tr>
+        <tr><td>1 / 3 / 7</td><td>Front / right / top view (with Ctrl: from the other side)</td></tr>
+        <tr><td>5</td><td>Perspective ↔ orthographic</td></tr>
+        <tr><td>Z</td><td>Switch shading (material, solid, wire, X-ray)</td></tr>
+        <tr><td>Home / .</td><td>Show all / show selection</td></tr>
+        <tr><td>Esc</td><td>Deselect</td></tr>
       </table>
-      <p>Rechts im <b>Eigenschaften</b>-Bereich kannst du Position, Größe, Farbe und Material mit Zahlen ändern. Wird ein Objekt im Code ausgerechnet (z.B. in <code>repeat</code>), ändere es lieber im Code.</p>
+      <p>In the <b>Properties</b> panel on the right you can change position, size, color and material with numbers. If an object is computed in code (e.g. in <code>repeat</code>), change it in the code instead.</p>
 
-      <h3>Auf Deutsch</h3>
-      <p>Clay versteht auch: <code>würfel quader kugel zylinder kegel pyramide ring kapsel edelstein ebene</code>,
+      <h3>In German</h3>
+      <p>Clay also understands German: <code>würfel quader kugel zylinder kegel pyramide ring kapsel edelstein ebene</code>,
       <code>farbe bei größe höhe breite tiefe drehe skaliere</code>,
       <code>setze wiederhole als wenn sonst gruppe definiere ende</code>,
       <code>vereine minus schneide spiegle drehform profil rohr punkt schrift rund</code>,
       <code>reihe funktion von bis schritt</code>,
-      Farben wie <code>rot blau grün gelb</code> und Materialien wie <code>matt glänzend metall glas leuchtend</code>.</p>
+      colors like <code>rot blau grün gelb</code> and materials like <code>matt glänzend metall glas leuchtend</code>.</p>
 
-      <h3>Tastatur</h3>
+      <h3>Keyboard</h3>
       <table>
-        <tr><td>Tab</td><td>Einrücken</td></tr>
-        <tr><td>Strg + S</td><td>Speichern</td></tr>
-        <tr><td>Strg + O</td><td>Öffnen</td></tr>
-        <tr><td>F1</td><td>Diese Hilfe</td></tr>
-        <tr><td>Strg + Enter</td><td>Modell zentrieren</td></tr>
-        <tr><td>Strg + /</td><td>Zeile aus-/einkommentieren</td></tr>
+        <tr><td>Tab</td><td>Indent</td></tr>
+        <tr><td>Ctrl + S</td><td>Save</td></tr>
+        <tr><td>Ctrl + O</td><td>Open</td></tr>
+        <tr><td>F1</td><td>This help</td></tr>
+        <tr><td>Ctrl + Enter</td><td>Frame the model</td></tr>
+        <tr><td>Ctrl + /</td><td>Comment / uncomment line</td></tr>
       </table>
-      <p>Kommentare beginnen mit <code>//</code> oder <code>#</code>.</p>
+      <p>Comments start with <code>//</code> or <code>#</code>.</p>
     </aside>
     </div>
   </section>
 
-  <div id="divider2" class="divider" title="Ziehen, um die Größe zu ändern"></div>
+  <div id="divider2" class="divider" title="Drag to resize"></div>
 
   <aside id="side">
     <section id="outliner">
-      <h4>Szene <span id="outliner-count"></span></h4>
+      <h4>Scene <span id="outliner-count"></span></h4>
       <div id="tree"></div>
     </section>
     <section id="props">
-      <h4>Eigenschaften</h4>
-      <div id="props-body"><p class="empty">Klick auf ein Objekt, um es zu bearbeiten.</p></div>
+      <h4>Properties</h4>
+      <div id="props-body"><p class="empty">Click an object to edit it.</p></div>
     </section>
   </aside>
 </main>
@@ -293,13 +293,13 @@ turm 5 "red"</pre>
 <div id="claude-dialog" class="modal" hidden>
   <div class="modal-box">
     <button class="btn close" id="claude-close">✕</button>
-    <h2>✦ Claude mit ClayStudio verbinden</h2>
+    <h2>✦ Connect Claude to ClayStudio</h2>
     <div id="claude-body"></div>
   </div>
 </div>
 
 <footer>
-  <span id="status">Lade 3D …</span>
+  <span id="status">Loading 3D …</span>
   <span id="selinfo"></span>
   <span id="stats"></span>
 </footer>

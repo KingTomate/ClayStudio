@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// ClayStudio MCP-Server
+// ClayStudio MCP server
 // ---------------------
-// Verbindet Claude (Claude Desktop, Claude Code, ...) mit dem laufenden
-// ClayStudio-Programm. Claude startet dieses Skript und spricht über
-// stdin/stdout mit ihm (JSON-RPC, eine Nachricht pro Zeile). Das Skript gibt
-// die Anfragen über eine lokale Verbindung (127.0.0.1 + geheimer Schlüssel)
-// an ClayStudio weiter. Es braucht keine zusätzlichen Pakete.
+// Connects Claude (Claude Desktop, Claude Code, ...) to the running
+// ClayStudio app. Claude starts this script and talks to it over
+// stdin/stdout (JSON-RPC, one message per line). The script forwards
+// the requests over a local connection (127.0.0.1 + secret token)
+// to ClayStudio. It needs no extra packages.
 'use strict';
 
 const fs = require('fs');
@@ -35,7 +35,7 @@ function defaultBridgeFile() {
 const BRIDGE_FILE = argValue('--bridge') || defaultBridgeFile();
 
 // ---------------------------------------------------------------------------
-// Verbindung zum Programm
+// Connection to the app
 // ---------------------------------------------------------------------------
 
 function readBridge() {
@@ -46,7 +46,7 @@ class NotRunning extends Error {}
 
 function post(info, method, params, timeoutMs = 90000) {
   return new Promise((resolve, reject) => {
-    if (!info || !info.port || !info.token) return reject(new NotRunning('keine Verbindungsdaten'));
+    if (!info || !info.port || !info.token) return reject(new NotRunning('no connection info'));
     const body = JSON.stringify({ method, params });
     const req = http.request({
       host: '127.0.0.1',
@@ -60,16 +60,16 @@ function post(info, method, params, timeoutMs = 90000) {
       res.setEncoding('utf8');
       res.on('data', (c) => { data += c; });
       res.on('end', () => {
-        if (res.statusCode === 403) return reject(new NotRunning('falscher Schlüssel'));
+        if (res.statusCode === 403) return reject(new NotRunning('wrong token'));
         try {
           const msg = JSON.parse(data);
           if (msg.error) reject(new Error(msg.error)); else resolve(msg.result);
         } catch (e) {
-          reject(new Error('Ungültige Antwort von ClayStudio.'));
+          reject(new Error('Invalid answer from ClayStudio.'));
         }
       });
     });
-    req.on('timeout', () => req.destroy(new Error('ClayStudio hat nicht rechtzeitig geantwortet.')));
+    req.on('timeout', () => req.destroy(new Error('ClayStudio did not answer in time.')));
     req.on('error', (e) => reject(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH'].includes(e.code) ? new NotRunning(e.message) : e));
     req.end(body);
   });
@@ -77,10 +77,10 @@ function post(info, method, params, timeoutMs = 90000) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Startet ClayStudio, wenn es nicht offen ist
+// Starts ClayStudio if it is not open
 async function launchAndWait(old) {
   if (!old || !old.launch || !fs.existsSync(old.launch)) {
-    throw new Error('ClayStudio ist nicht geöffnet. Bitte starte ClayStudio und versuche es dann nochmal.');
+    throw new Error('ClayStudio is not open. Please start ClayStudio and try again.');
   }
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -90,7 +90,7 @@ async function launchAndWait(old) {
     const info = readBridge();
     if (info && info.startedAt !== old.startedAt && info.ready) return info;
   }
-  throw new Error('ClayStudio wurde gestartet, hat sich aber nicht gemeldet. Bitte öffne ClayStudio von Hand.');
+  throw new Error('ClayStudio was started but did not respond. Please open ClayStudio manually.');
 }
 
 async function call(method, params = {}) {
@@ -105,7 +105,7 @@ async function call(method, params = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Werkzeuge für Claude
+// Tools for Claude
 // ---------------------------------------------------------------------------
 
 const VIEW_NAMES = ['iso', 'front', 'back', 'left', 'right', 'top', 'current'];
@@ -168,7 +168,7 @@ const TOOLS = [
       const r = await call('screenshot', { views: a.views, size: a.size });
       const content = [{ type: 'text', text: statusText(r) }];
       for (const img of r.images) {
-        content.push({ type: 'text', text: `Ansicht: ${img.view}` });
+        content.push({ type: 'text', text: `View: ${img.view}` });
         content.push({ type: 'image', data: img.data, mimeType: 'image/png' });
       }
       return { content };
@@ -189,7 +189,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { name: { type: 'string' } } },
     run: async (a) => {
       const r = await call('examples', { name: a.name });
-      return text(r.names ? 'Beispiele: ' + r.names.join(', ') : `\`\`\`clay\n${r.code}\n\`\`\``);
+      return text(r.names ? 'Examples: ' + r.names.join(', ') : `\`\`\`clay\n${r.code}\n\`\`\``);
     },
   },
   {
@@ -205,7 +205,7 @@ const TOOLS = [
     },
     run: async (a) => {
       const r = await call('export', { format: a.format, path: a.path });
-      return text(`Gespeichert: ${r.path}`);
+      return text(`Saved: ${r.path}`);
     },
   },
 ];
@@ -214,8 +214,8 @@ function text(t) { return { content: [{ type: 'text', text: String(t) }] }; }
 
 function statusText(r) {
   const head = r.ok
-    ? `Läuft ohne Fehler: ${r.shapes} Formen, Größe ${r.size.join(' × ')}.`
-    : `FEHLER${r.error && r.error.line ? ` in Zeile ${r.error.line}` : ''}: ${r.error ? r.error.message : '?'} (Das Bild zeigt noch das letzte funktionierende Modell.)`;
+    ? `Runs without errors: ${r.shapes} shapes, size ${r.size.join(' × ')}.`
+    : `ERROR${r.error && r.error.line ? ` in line ${r.error.line}` : ''}: ${r.error ? r.error.message : '?'} (The view still shows the last working model.)`;
   return head;
 }
 
@@ -237,7 +237,7 @@ const INSTRUCTIONS = [
 ].join(' ');
 
 // ---------------------------------------------------------------------------
-// JSON-RPC über stdin/stdout
+// JSON-RPC over stdin/stdout
 // ---------------------------------------------------------------------------
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
@@ -245,7 +245,7 @@ function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
 async function handle(msg) {
   if (!msg || typeof msg !== 'object') return;
   const { id, method, params } = msg;
-  if (id === undefined || id === null) return; // Benachrichtigung, keine Antwort nötig
+  if (id === undefined || id === null) return; // notification, no answer needed
   try {
     let result;
     switch (method) {

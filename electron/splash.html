@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>ClayStudio</title>
@@ -29,11 +29,11 @@
 <body>
   <img src="../build/icon.png" alt="">
   <h1>ClayStudio</h1>
-  <p id="msg">wird gestartet …</p>
+  <p id="msg">starting …</p>
   <div class="bar"></div>
-  <small>3D-Modelle mit Code</small>
+  <small>3D models with code</small>
   <script>
-    const msgs = ['wird gestartet …', 'baut die 3D-Ansicht …', 'knetet den Ton …', 'gleich geht’s los …'];
+    const msgs = ['starting …', 'building the 3D view …', 'kneading the clay …', 'almost there …'];
     let i = 0;
     setInterval(() => { i = (i + 1) % msgs.length; document.getElementById('msg').textContent = msgs[i]; }, 1400);
   </script>

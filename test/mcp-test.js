@@ -1,5 +1,5 @@
-// Testet den MCP-Server (electron/mcp-server.js) mit einer nachgemachten
-// ClayStudio-Brücke. Start: node test/mcp-test.js
+// Tests the MCP server (electron/mcp-server.js) against a fake
+// ClayStudio bridge. Run: node test/mcp-test.js
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -22,11 +22,11 @@ const fake = http.createServer((req, res) => {
     const status = { ok: true, error: null, shapes: 3, objects: 1, size: [1, 2, 3], title: 'Test' };
     if (method === 'get_code') result = { ...status, code: 'cube' };
     else if (method === 'set_code') result = params.code.includes('kugle')
-      ? { ...status, ok: false, error: { line: 1, message: 'Den Befehl "kugle" kenne ich nicht.' } }
+      ? { ...status, ok: false, error: { line: 1, message: 'I don\'t know the command "kugle".' } }
       : status;
     else if (method === 'screenshot') result = { ...status, images: (params.views || ['iso']).map((v) => ({ view: v, data: 'iVBORw0KGgo=' })) };
     else if (method === 'reference') result = '# Clay';
-    else return res.end(JSON.stringify({ error: 'nicht gebraucht' }));
+    else return res.end(JSON.stringify({ error: 'not needed' }));
     res.end(JSON.stringify({ result }));
   });
 });
@@ -69,25 +69,25 @@ fake.listen(0, '127.0.0.1', async () => {
   check('get_code', get.result.content[0].text.includes('```clay\ncube'), JSON.stringify(get));
 
   const bad = await rpc('tools/call', { name: 'set_code', arguments: { code: 'kugle' } });
-  check('Fehler wird gemeldet', bad.result.isError && bad.result.content[0].text.includes('Zeile 1'), JSON.stringify(bad));
+  check('error is reported', bad.result.isError && bad.result.content[0].text.includes('line 1'), JSON.stringify(bad));
 
   const shot = await rpc('tools/call', { name: 'set_code', arguments: { code: 'cube', screenshot: true } });
-  check('set_code mit Bild', shot.result.content.some((c) => c.type === 'image'), JSON.stringify(shot));
+  check('set_code with image', shot.result.content.some((c) => c.type === 'image'), JSON.stringify(shot));
 
   const views = await rpc('tools/call', { name: 'screenshot', arguments: { views: ['front', 'top'] } });
-  check('mehrere Ansichten', views.result.content.filter((c) => c.type === 'image').length === 2, JSON.stringify(views));
+  check('multiple views', views.result.content.filter((c) => c.type === 'image').length === 2, JSON.stringify(views));
 
   const unknown = await rpc('foo/bar');
-  check('unbekannte Methode', unknown.error?.code === -32601, JSON.stringify(unknown));
+  check('unknown method', unknown.error?.code === -32601, JSON.stringify(unknown));
 
-  // Programm nicht offen und nicht startbar → verständliche Meldung
+  // App not open and cannot be started → clear message
   fs.writeFileSync(bridgeFile, JSON.stringify({ port: 1, token: 'x' }));
   const off = await rpc('tools/call', { name: 'get_code', arguments: {} });
-  check('ClayStudio nicht offen', off.result.isError && /nicht geöffnet/.test(off.result.content[0].text), JSON.stringify(off));
+  check('ClayStudio not open', off.result.isError && /not open/.test(off.result.content[0].text), JSON.stringify(off));
 
   child.kill();
   fake.close();
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log(fails ? `\n${fails} Test(s) fehlgeschlagen` : '\nAlle MCP-Tests bestanden');
+  console.log(fails ? `\n${fails} test(s) failed` : '\nAll MCP tests passed');
   process.exit(fails ? 1 : 0);
 });
