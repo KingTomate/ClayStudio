@@ -125,6 +125,12 @@ box width breite_haus height h at 0 (h / 2) 0
 | `randint(a, b)` / `zufallszahl(a, b)` | Ganze Zufallszahl von a bis b |
 | `rgb(r, g, b)`, `hsl(h, s, l)` | Farben berechnen |
 | `pi` | 3.14159… |
+| `if(bedingung, a, b)` / `wenn(…)` | a wenn die Bedingung stimmt, sonst b |
+| `lerp(a, b, t)` | Zwischenwert: t=0 → a, t=1 → b |
+| `clamp(x, a, b)` | x, aber nicht kleiner als a und nicht größer als b |
+| `noise(x, y, z)` / `rauschen(…)` | Weiches Rauschen von 0 bis 1 (für Hügel, Steine, Wellen) |
+| `atan2(y, x) asin(x) acos(x)` | Winkel in Grad zurückrechnen |
+| `len(liste)`, `pick(liste)`, `range(n)` | Siehe Abschnitt 12 (Listen) |
 
 ### Zufall
 
@@ -323,7 +329,103 @@ extrude depth 0.2
 end
 ```
 
-## 12. Deutsche Wörter
+## 12. Schneller und komplexer bauen
+
+### `array` – viele Kopien auf einmal
+
+`array` macht aus dem Inhalt mehrere Kopien. Jede Kopie wird um `at` weiter verschoben, um `rotate` weiter gedreht und mit `scale` malgenommen.
+
+```clay
+// 12 Säulen im Kreis
+array 12 rotate 30
+  cylinder radius 0.2 height 3 at 4 1.5 0
+end
+
+// Wendeltreppe: jede Stufe höher und weiter gedreht, k zählt mit
+array 20 at 0 0.25 0 rotate 18 as k
+  box width 2 height 0.1 depth 0.6 at 1 0 0 color hsl(k * 18)
+end
+
+// Jede Kopie kleiner
+array 6 at 0 1 0 scale 0.8
+  sphere radius 0.5
+end
+```
+
+Deutsch: `reihe` oder `kopien`.
+
+### Mehr Schleifen
+
+```clay
+repeat x from -2 to 2 step 0.5      // von -2 bis 2 in 0.5er-Schritten
+  sphere radius 0.2 at x 1 0
+end
+
+repeat c in ["red", "gold", "teal"]   // für jeden Eintrag einer Liste
+  cube at 0 0.5 0 color c
+end
+```
+
+Deutsch: `wiederhole x von 1 bis 10 schritt 2` und `wiederhole c in [...]`.
+
+### Listen
+
+```clay
+let farben = ["tomato", "gold", "seagreen"]
+let hoehen = [1, 3, 2, 5]
+
+repeat 8 as i
+  box height hoehen[i] at i (hoehen[i] / 2) 0 color farben[i]
+end
+```
+
+- `liste[i]` holt einen Eintrag. Zählt von **0**. Ist `i` zu groß, fängt es vorne wieder an (`farben[3]` ist wieder `"tomato"`).
+- `len(liste)` = Anzahl, `pick(liste)` = zufälliger Eintrag, `range(5)` = `[0, 1, 2, 3, 4]`, `range(2, 6, 2)` = `[2, 4, 6]`.
+- Steht eine Liste mit Leerzeichen hinter einem Befehl, gehört sie trotzdem zusammen: `repeat c in ["a", "b"]`.
+
+### Eigene Funktionen: `fn`
+
+Für Rechnungen, die du oft brauchst:
+
+```clay
+fn welle(x) = sin(x * 30) * 0.5 + 1
+fn abstand(x, z) = sqrt(x * x + z * z)
+
+repeat x from 0 to 20
+  cube size 0.4 at (x * 0.5) (welle(x)) 0
+end
+```
+
+Funktionen dürfen sich selbst aufrufen: `fn fak(n) = if(n <= 1, 1, n * fak(n - 1))`. Deutsch: `funktion`.
+
+### Standardwerte bei `define`
+
+```clay
+define turm h=3 c="gray"
+  cylinder radius 0.5 height h at 0 (h / 2) 0 color c
+end
+
+turm              // h=3, grau
+turm 5            // h=5, grau
+turm 2 "red"      // h=2, rot
+```
+
+Werte ohne Standardwert müssen vorne stehen.
+
+### Landschaften mit `noise`
+
+`noise` gibt weiche Zufallswerte – benachbarte Stellen haben ähnliche Werte. Perfekt für Hügel:
+
+```clay
+repeat x from -8 to 8
+  repeat z from -8 to 8
+    let h = round(noise(x * 0.3, z * 0.3) * 4 * 2) / 2 + 0.5
+    box height h at x (h / 2) z color (if(h > 2.5, "white", "forestgreen"))
+  end
+end
+```
+
+## 13. Deutsche Wörter
 
 | Englisch | Deutsch |
 |---|---|
@@ -338,14 +440,15 @@ end
 | `mirror` | `spiegle` |
 | `lathe extrude pipe point` | `drehform profil rohr punkt` |
 | `text round` | `schrift rund` |
+| `array fn from to step` | `reihe funktion von bis schritt` |
 
-## 13. Grenzen
+## 14. Grenzen
 
 - Höchstens 20 000 Formen pro Modell
 - `repeat` höchstens 100 000 Mal
-- Variablen dürfen nicht wie Befehle heißen (`cube`, `repeat`, `ring` …)
+- Variablen dürfen nicht wie Befehle heißen (`cube`, `repeat`, `ring`, auch nicht deutsch wie `farbe` oder `höhe` …)
 
-## 14. Fehlermeldungen
+## 15. Fehlermeldungen
 
 Clay sagt dir, in welcher Zeile etwas nicht stimmt, und macht Vorschläge:
 
@@ -356,3 +459,25 @@ Zeile 1: Zum "repeat" in Zeile 1 fehlt das "end".
 ```
 
 Solange ein Fehler im Code ist, zeigt ClayStudio das letzte funktionierende Modell an.
+
+## 16. Mit der Maus bauen (wie Blender)
+
+Du musst nicht alles tippen. Im 3D-Bild:
+
+| Taste | Was passiert |
+|---|---|
+| Klick | Objekt auswählen (Alt+Klick: die ganze Gruppe) |
+| `G` / `R` / `S` | Pfeile zum Verschieben / Drehen / Skalieren – **der Code ändert sich mit** |
+| Strg gedrückt halten | Einrasten (0,5er-Schritte, 15°) |
+| `Umschalt+A` | Neues Objekt hinzufügen (Formen, Gruppe, Kopien, Loch bohren, Vase …) |
+| `Umschalt+D` | Duplizieren |
+| `X` / `Entf` | Löschen |
+| `H` / `Alt+H` | Verstecken / alles wieder zeigen |
+| `1` `3` `7` `0` | Ansicht vorne / rechts / oben / schräg (Strg = von der anderen Seite) |
+| `5` | Perspektive ↔ Orthografisch |
+| `Z` | Darstellung: Material, Einfarbig, Drahtgitter, Röntgen |
+| `Pos1` / `.` | Alles zeigen / Auswahl zeigen |
+
+Rechts siehst du die **Szene** (alle Objekte als Baum, mit Auge zum Verstecken) und die **Eigenschaften** des ausgewählten Objekts. Dort kannst du Ort, Drehung, Größe, Farbe und Material mit Zahlen ändern. Alles landet direkt in deinem Code, und **Strg+Z** macht es rückgängig.
+
+Objekte, die in `repeat`, `array` oder `define` mehrmals aus derselben Zeile entstehen, und Werte mit Rechnungen (`at (i * 2) 0 0`) ändert ClayStudio nicht selbst – die bearbeitest du im Code.

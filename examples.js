@@ -327,6 +327,62 @@ cube width 8.5 height 0.4 depth 1.2 round 0.1 at 0 0.2 0
 text "3D mit Code" size 0.35 depth 0.05 at 0 0.2 0.62 color gold
 `,
 
+    'Riesenrad': `// Riesenrad – mit array (Kopien im Kreis), Listen und define mit Standardwerten
+let farben = ["tomato", "gold", "mediumseagreen", "dodgerblue", "orchid", "orange"]
+
+define stuetze x
+  box width 0.25 height 7 depth 0.25 at x 3.2 0 rotate 0 0 (if(x > 0, 12, -12)) color slategray material metal
+end
+
+define gondel c="red"
+  box width 0.8 height 0.6 depth 0.7 round 0.08 color c material shiny
+  box width 0.9 height 0.08 depth 0.8 at 0 0.36 0 color white
+end
+
+// Ständer vorne und hinten
+repeat z in [-0.9, 0.9]
+  group at 0 0 z
+    stuetze -0.75
+    stuetze 0.75
+  end
+end
+
+// Das Rad
+group at 0 6.5 0
+  torus radius 4 tube 0.08 rotate 90 0 0 at 0 0 -0.6 color white material metal
+  torus radius 4 tube 0.08 rotate 90 0 0 at 0 0 0.6 color white material metal
+  cylinder radius 0.35 height 2 rotate 90 0 0 color slategray material metal
+  array 12 rotate 0 0 30 as k
+    box width 0.08 height 4 depth 0.08 at 0 2 0 color white
+    group at 0 4 0 rotate 0 0 (-k * 30)
+      gondel farben[k]
+    end
+  end
+end
+
+plane size 16 color yellowgreen material matte
+`,
+
+    'Insel': `// Insel aus Würfeln – noise() macht weiche Hügel, fn eine eigene Funktion
+seed 7
+fn hoehe(x, z) = noise(x * 0.3, z * 0.3) * 8 - dist(x, z) * 0.5
+fn dist(x, z) = sqrt(x * x + z * z)
+
+let n = 10
+repeat x from -n to n
+  repeat z from -n to n
+    let h = round(hoehe(x, z) * 2) / 2
+    if h > 0
+      let c = if(h < 0.6, "khaki", if(h < 2.5, "forestgreen", if(h < 3.8, "olivedrab", "white")))
+      box width 1 depth 1 height h at x (h / 2) z color c material matte
+    end
+  end
+end
+
+// Wasser
+plane width 26 depth 26 at 0 0.15 0 color deepskyblue opacity 0.7 material shiny
+`,
+
     'Deutsch': `// Clay versteht auch deutsche Wörter!
 farbe rot
 würfel größe 2 bei 0 1 0

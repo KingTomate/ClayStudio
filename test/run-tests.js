@@ -107,7 +107,80 @@ check('deutsche Wörter', () => {
   assert(r.nodes.map((n) => n.type).join() === 'csg,mirror,shape', 'falsch');
 });
 
+console.log('Schneller bauen (3.0):');
+check('array mit Drehung und Zähler', () => {
+  const [n] = Clay.run('array 4 rotate 90 at 0 1 0 as k\n  cube at 2 0 0 color hsl(k * 90)\nend').nodes;
+  assert(n.type === 'group' && n.children.length === 4, 'Kopien');
+  const c = n.children[3];
+  assert(c.rotation[1] === 270 && c.position[1] === 3, JSON.stringify(c));
+  assert(c.children[0].color.startsWith('hsl(270'), c.children[0].color);
+});
+check('Listen und Index mit Umlauf', () => {
+  const r = Clay.run('let f = ["red", "blue"]\nrepeat 3 as i\n  cube color f[i]\nend');
+  assert(r.nodes.map((n) => n.color).join() === 'red,blue,red', JSON.stringify(r.nodes.map((n) => n.color)));
+});
+check('repeat in Liste', () => {
+  const r = Clay.run('repeat s in [1, 2, 3]\n  cube size s\nend');
+  assert(r.nodes.map((n) => n.dims.width).join() === '1,2,3', 'falsch');
+});
+check('repeat from to step', () => {
+  const r = Clay.run('repeat x from 0 to 1 step 0.25\n  cube at x 0 0\nend');
+  assert(r.nodes.map((n) => n.position[0]).join() === '0,0.25,0.5,0.75,1', r.nodes.map((n) => n.position[0]).join());
+});
+check('deutsche Schleife', () => {
+  assert(Clay.run('wiederhole i von 1 bis 3\n  würfel\nende').shapes === 3, 'falsch');
+});
+check('eigene Funktion mit Rekursion', () => {
+  const r = Clay.run('fn fak(n) = if(n <= 1, 1, n * fak(n - 1))\ncube size (fak(4) / 12)');
+  assert(r.nodes[0].dims.width === 2, String(r.nodes[0].dims.width));
+});
+check('define mit Standardwerten', () => {
+  const r = Clay.run('define turm h=3 c="red"\n  box height h color c\nend\nturm\nturm 5\nturm 2 "blue"');
+  const got = r.nodes.map((n) => n.children[0].dims.height + n.children[0].color).join();
+  assert(got === '3red,5red,2blue', got);
+});
+check('noise, range, len, pick', () => {
+  const r = Clay.run('let n = noise(1.5, 2.5)\nlet l = range(5)\ncube size (len(l)) at n 0 0 color (pick(["red"]))');
+  const c = r.nodes[0];
+  assert(c.dims.width === 5 && c.position[0] > 0 && c.position[0] < 1 && c.color === 'red', JSON.stringify(c));
+});
+
+console.log('Vorlagen (Umschalt+A):');
+for (const t of require('../templates.js')) {
+  check(t.name, () => {
+    const r = Clay.run(t.code.replace(/\{x\}/g, '-1.5').replace(/\{z\}/g, '2'));
+    assert(r.shapes > 0, 'keine Formen');
+  });
+}
+
+console.log('Code aus der Maus ändern:');
+check('at ersetzen, Kommentar bleibt', () => {
+  const out = Clay.lineProp.set('  cube size 2 at 0 1 0 color red  // Haus', 'at', ['1.5', '1', '-2']);
+  assert(out === '  cube size 2 at 1.5 1 -2 color red  // Haus', out);
+});
+check('fehlende Eigenschaft anhängen', () => {
+  const out = Clay.lineProp.set('sphere radius 1', 'rotate', ['0', '45', '0']);
+  assert(out === 'sphere radius 1 rotate 0 45 0', out);
+});
+check('deutsche Wörter und Text', () => {
+  const out = Clay.lineProp.set('text "at 1 2 3" bei 0 0 0', 'at', ['4', '5', '6']);
+  assert(out === 'text "at 1 2 3" bei 4 5 6', out);
+});
+check('Rechnungen werden nicht überschrieben', () => {
+  assert(!Clay.lineProp.editable('cube at (i * 2) 0 0', 'at'), 'at mit Rechnung');
+  assert(Clay.lineProp.editable('cube at (i * 2) 0 0', 'scale'), 'scale fehlt');
+  assert(Clay.lineProp.editable('cube at -1 .5 2', 'at'), 'Zahlen');
+});
+check('rotate mit einem Wert ersetzen', () => {
+  const out = Clay.lineProp.set('box rotate 30 color blue', 'rotate', ['10', '20', '30']);
+  assert(out === 'box rotate 10 20 30 color blue', out);
+  assert(Clay.run(out).nodes[0].rotation.join() === '10,20,30', 'läuft nicht');
+});
+
 console.log('Fehlermeldungen:');
+check('Liste statt Zahl', () => expectError('let l = [1, 2]\ncube size l', 2, 'Liste'));
+check('unbekannte eigene Funktion', () => expectError('fn hoch(x) = x * x\ncube size (hohc(2))', 2, 'hoch'));
+check('define ohne Pflichtwert', () => expectError('define t h\n  cube\nend\nt', 4, 'mindestens 1'));
 check('subtract mit nur einer Form', () => expectError('subtract\n  cube\nend', 1, 'mindestens 2'));
 check('Form innerhalb von lathe', () => expectError('lathe\n  point 0 0\n  cube\nend', 3, 'point'));
 check('point außerhalb', () => expectError('point 1 2', 1, 'lathe'));

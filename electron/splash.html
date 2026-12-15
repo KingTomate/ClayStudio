@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>ClayStudio</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    background: radial-gradient(circle at 50% 35%, #34302d, #1f1f1f 70%);
+    color: #ece6df; font-family: "Segoe UI", system-ui, sans-serif;
+    border: 1px solid #111; box-sizing: border-box;
+    -webkit-app-region: drag;
+  }
+  img { width: 92px; height: 92px; animation: bob 1.6s ease-in-out infinite; filter: drop-shadow(0 8px 18px rgba(0,0,0,.45)); }
+  h1 { margin: 6px 0 0; font-size: 28px; font-weight: 700; letter-spacing: .5px; }
+  p { margin: 0; color: #a59d95; font-size: 14px; }
+  .bar { width: 220px; height: 5px; border-radius: 3px; background: #3a3a3a; overflow: hidden; position: relative; margin-top: 6px; }
+  .bar::after {
+    content: ''; position: absolute; inset: 0; width: 40%; border-radius: 3px;
+    background: linear-gradient(90deg, #f2a36f, #e07a4f);
+    animation: load 1.1s ease-in-out infinite;
+  }
+  small { position: absolute; bottom: 10px; color: #6f6a65; font-size: 11px; }
+  @keyframes load { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+</style>
+</head>
+<body>
+  <img src="../build/icon.png" alt="">
+  <h1>ClayStudio</h1>
+  <p id="msg">wird gestartet …</p>
+  <div class="bar"></div>
+  <small>3D-Modelle mit Code</small>
+  <script>
+    const msgs = ['wird gestartet …', 'baut die 3D-Ansicht …', 'knetet den Ton …', 'gleich geht’s los …'];
+    let i = 0;
+    setInterval(() => { i = (i + 1) % msgs.length; document.getElementById('msg').textContent = msgs[i]; }, 1400);
+  </script>
+</body>
+</html>

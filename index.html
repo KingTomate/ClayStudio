@@ -7,8 +7,10 @@
 <link rel="stylesheet" href="style.css">
 <script src="clay.js"></script>
 <script src="examples.js"></script>
+<script src="templates.js"></script>
 </head>
 <body>
+<div id="loading"><div class="logo-mark big"></div><b>ClayStudio</b><span>wird geladen …</span><i></i></div>
 
 <header>
   <div class="logo"><div class="logo-mark"></div>ClayStudio <small>3D mit Code</small></div>
@@ -33,7 +35,9 @@
     </div>
   </details>
 
-  <button class="btn" id="btn-help" title="Alle Befehle">Hilfe</button>
+  <button class="btn" id="btn-add" title="Neues Objekt hinzufügen (Umschalt+A)">＋ Hinzufügen</button>
+  <button class="btn claude" id="btn-claude" title="Claude mit ClayStudio verbinden (MCP)">✦ Claude</button>
+  <button class="btn" id="btn-help" title="Alle Befehle (F1)">Hilfe</button>
   <input type="file" id="file-input" accept=".clay,.txt" hidden>
 </header>
 
@@ -48,15 +52,40 @@
     </div>
   </section>
 
-  <div id="divider" title="Ziehen, um die Größe zu ändern"></div>
+  <div id="divider" class="divider" title="Ziehen, um die Größe zu ändern"></div>
 
   <section id="view">
-    <div class="view-tools">
-      <button class="btn" id="btn-fit" title="Ganzes Modell zeigen (Strg+Enter)">⤢ Zentrieren</button>
-      <button class="btn" id="btn-grid" title="Raster an/aus">Raster</button>
-      <button class="btn" id="btn-spin" title="Modell langsam drehen">Drehen</button>
+    <div id="vbar">
+      <div class="seg" id="tool-seg" title="Werkzeug">
+        <button data-tool="select" class="on" title="Auswählen (Esc)">⬚</button>
+        <button data-tool="translate" title="Verschieben (G)">✥</button>
+        <button data-tool="rotate" title="Drehen (R)">⟳</button>
+        <button data-tool="scale" title="Skalieren (S)">⤡</button>
+      </div>
+      <span class="sep"></span>
+      <div class="seg" id="view-seg" title="Ansicht">
+        <button data-view="front" title="Vorne (1)">Vorne</button>
+        <button data-view="right" title="Rechts (3)">Rechts</button>
+        <button data-view="top" title="Oben (7)">Oben</button>
+        <button data-view="iso" title="Schräg (0)">3D</button>
+      </div>
+      <button class="vbtn" id="btn-ortho" title="Perspektive / Orthografisch (5)">Persp</button>
+      <span class="sep"></span>
+      <div class="seg" id="shade-seg" title="Darstellung (Z)">
+        <button data-shade="wire" title="Drahtgitter">◯</button>
+        <button data-shade="solid" title="Einfarbig">◐</button>
+        <button data-shade="material" class="on" title="Material">●</button>
+        <button data-shade="xray" title="Röntgen">◌</button>
+      </div>
+      <span class="sep"></span>
+      <button class="vbtn" id="btn-grid" title="Raster an/aus">Raster</button>
+      <button class="vbtn" id="btn-snap" title="Einrasten beim Verschieben (Strg gedrückt halten geht auch)">Einrasten</button>
+      <button class="vbtn" id="btn-spin" title="Modell langsam drehen">Drehen</button>
+      <div class="spacer"></div>
+      <button class="vbtn" id="btn-fit" title="Alles zeigen (Pos1) – mit Auswahl: Auswahl zeigen (.)">⤢ Zentrieren</button>
     </div>
-    <div class="hint">Linke Maus: drehen · Rechte Maus: verschieben · Mausrad: zoomen · Klick auf ein Objekt: Code finden</div>
+    <div id="viewport">
+    <div class="hint">Links: drehen · Rechts: schieben · Rad: zoomen · Klick: auswählen · G/R/S: verschieben/drehen/skalieren · Umschalt+A: hinzufügen</div>
 
     <aside id="help">
       <button class="btn close" id="help-close">✕</button>
@@ -172,11 +201,63 @@ baum 3 at 4 0 0 scale 1.5</pre>
       <h3>Zufall</h3>
       <p><code>random(1, 5)</code> ist eine Zufallszahl. Mit <code>seed 42</code> bekommst du andere (aber immer gleiche) Zufallszahlen.</p>
 
+      <h3>Schnell viele Kopien: array</h3>
+      <pre>array 12 rotate 30          // 12 Kopien im Kreis
+  cube at 3 0.5 0
+end
+
+array 20 at 0 0.25 0 rotate 18 as k   // Wendeltreppe
+  box width 2 height 0.1 depth 0.6 at 1 0 0 color hsl(k * 18)
+end</pre>
+      <p>Jede Kopie wird um <code>at</code>/<code>rotate</code> weiter verschoben und gedreht, bei <code>scale</code> jedes Mal mal den Wert.</p>
+
+      <h3>Mehr Schleifen</h3>
+      <pre>repeat x from -2 to 2 step 0.5
+  sphere radius 0.2 at x 1 0
+end
+repeat c in ["red", "gold", "teal"]
+  cube color c
+end</pre>
+
+      <h3>Listen</h3>
+      <pre>let farben = ["red", "orange", "gold"]
+repeat 9 as i
+  cube at i 0.5 0 color farben[i]   // fängt hinten wieder vorne an
+end</pre>
+      <p>Funktionen dazu: <code>len(liste)</code>, <code>pick(liste)</code> (zufällig), <code>range(5)</code> = [0,1,2,3,4].</p>
+
+      <h3>Eigene Funktionen &amp; Standardwerte</h3>
+      <pre>fn welle(x) = sin(x * 30) * 0.5 + 1
+define turm h=3 c="gray"
+  cylinder radius 0.5 height h at 0 (h / 2) 0 color c
+end
+turm             // h=3, grau
+turm 5 "red"</pre>
+      <p>Auch: <code>if(bedingung, a, b)</code>, <code>lerp(a, b, t)</code>, <code>clamp(x, a, b)</code>, <code>noise(x, y)</code> (weiches Rauschen für Landschaften), <code>atan2</code>.</p>
+
+      <h3>Wie in Blender</h3>
+      <table>
+        <tr><td>Klick</td><td>Objekt auswählen (Alt+Klick: ganze Gruppe)</td></tr>
+        <tr><td>G / R / S</td><td>Verschieben / Drehen / Skalieren mit dem Pfeil-Werkzeug – der Code ändert sich mit</td></tr>
+        <tr><td>Strg halten</td><td>Einrasten (0.5er-Schritte, 15°)</td></tr>
+        <tr><td>Umschalt+A</td><td>Objekt hinzufügen</td></tr>
+        <tr><td>Umschalt+D</td><td>Duplizieren</td></tr>
+        <tr><td>X / Entf</td><td>Löschen</td></tr>
+        <tr><td>H / Alt+H</td><td>Verstecken / alles zeigen</td></tr>
+        <tr><td>1 / 3 / 7</td><td>Ansicht vorne / rechts / oben (mit Strg: von der anderen Seite)</td></tr>
+        <tr><td>5</td><td>Perspektive ↔ Orthografisch</td></tr>
+        <tr><td>Z</td><td>Darstellung wechseln (Material, Einfarbig, Draht, Röntgen)</td></tr>
+        <tr><td>Pos1 / .</td><td>Alles zeigen / Auswahl zeigen</td></tr>
+        <tr><td>Esc</td><td>Auswahl aufheben</td></tr>
+      </table>
+      <p>Rechts im <b>Eigenschaften</b>-Bereich kannst du Position, Größe, Farbe und Material mit Zahlen ändern. Wird ein Objekt im Code ausgerechnet (z.B. in <code>repeat</code>), ändere es lieber im Code.</p>
+
       <h3>Auf Deutsch</h3>
       <p>Clay versteht auch: <code>würfel quader kugel zylinder kegel pyramide ring kapsel edelstein ebene</code>,
       <code>farbe bei größe höhe breite tiefe drehe skaliere</code>,
       <code>setze wiederhole als wenn sonst gruppe definiere ende</code>,
       <code>vereine minus schneide spiegle drehform profil rohr punkt schrift rund</code>,
+      <code>reihe funktion von bis schritt</code>,
       Farben wie <code>rot blau grün gelb</code> und Materialien wie <code>matt glänzend metall glas leuchtend</code>.</p>
 
       <h3>Tastatur</h3>
@@ -190,11 +271,36 @@ baum 3 at 4 0 0 scale 1.5</pre>
       </table>
       <p>Kommentare beginnen mit <code>//</code> oder <code>#</code>.</p>
     </aside>
+    </div>
   </section>
+
+  <div id="divider2" class="divider" title="Ziehen, um die Größe zu ändern"></div>
+
+  <aside id="side">
+    <section id="outliner">
+      <h4>Szene <span id="outliner-count"></span></h4>
+      <div id="tree"></div>
+    </section>
+    <section id="props">
+      <h4>Eigenschaften</h4>
+      <div id="props-body"><p class="empty">Klick auf ein Objekt, um es zu bearbeiten.</p></div>
+    </section>
+  </aside>
 </main>
+
+<div id="add-menu" class="popup" hidden></div>
+
+<div id="claude-dialog" class="modal" hidden>
+  <div class="modal-box">
+    <button class="btn close" id="claude-close">✕</button>
+    <h2>✦ Claude mit ClayStudio verbinden</h2>
+    <div id="claude-body"></div>
+  </div>
+</div>
 
 <footer>
   <span id="status">Lade 3D …</span>
+  <span id="selinfo"></span>
   <span id="stats"></span>
 </footer>
 

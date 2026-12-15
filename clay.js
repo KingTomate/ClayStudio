@@ -30,9 +30,9 @@
   const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3 };
   // Formen verrechnen (Boolean)
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
-  const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
-  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point'];
-  const HELPER_WORDS = ['as', 'times'];
+  const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
+  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point', 'fn'];
+  const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
   // Eigenschaft -> [mindestens, höchstens] Werte
   const PROPS = {
@@ -94,6 +94,7 @@
     drehform: 'lathe', vase: 'lathe', profil: 'extrude', rohr: 'pipe', schlauch: 'pipe', punkt: 'point',
     vereine: 'union', plus: 'union', abziehen: 'subtract', minus: 'subtract', schneide: 'intersect',
     schnitt: 'intersect', spiegle: 'mirror', spiegel: 'mirror', spiegeln: 'mirror',
+    reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step',
   };
 
   const MATERIAL_ALIASES = {
@@ -127,7 +128,7 @@
   const ALL_KEYWORDS = new Set([...SHAPES, ...BLOCK_WORDS, ...STATEMENT_WORDS, ...HELPER_WORDS]);
   const isReserved = (name) => ALL_KEYWORDS.has(kw(name));
   const isIdent = (s) => /^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/.test(s);
-  const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
+  const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', 'array', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
 
   // ---------------------------------------------------------------------------
   // Hilfen für gute Fehlermeldungen
@@ -192,10 +193,10 @@
     for (const ch of s) {
       if (inStr) { cur += ch; if (ch === '"') inStr = false; continue; }
       if (ch === '"') { inStr = true; cur += ch; continue; }
-      if (ch === '(') depth++;
-      if (ch === ')') {
+      if (ch === '(' || ch === '[') depth++;
+      if (ch === ')' || ch === ']') {
         depth--;
-        if (depth < 0) throw new ClayError('Hier ist eine ")" zu viel.', line);
+        if (depth < 0) throw new ClayError(`Hier ist eine "${ch}" zu viel.`, line);
       }
       if (/\s/.test(ch) && depth === 0) {
         if (cur) { out.push(cur); cur = ''; }
@@ -204,7 +205,7 @@
       cur += ch;
     }
     if (inStr) throw new ClayError('Ein Text in " " wurde nicht geschlossen.', line);
-    if (depth > 0) throw new ClayError('Es fehlt eine ")".', line);
+    if (depth > 0) throw new ClayError('Es fehlt eine ")" oder "]".', line);
     if (cur) out.push(cur);
     return out;
   }
@@ -214,7 +215,7 @@
   // ---------------------------------------------------------------------------
 
   const DEG = Math.PI / 180;
-  const state = { rng: mulberry32(1) };
+  const state = { rng: mulberry32(1), fnDepth: 0 };
 
   function mulberry32(a) {
     return function () {
@@ -233,7 +234,46 @@
   };
   const randint = (a, b) => Math.floor(num(a) + state.rng() * (num(b) - num(a) + 1));
 
+  // Weiches "Rauschen" für Landschaften, Steine, Wellen (Werte 0 bis 1)
+  function hash3(x, y, z) {
+    let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1440662683)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function noise(x = 0, y = 0, z = 0) {
+    [x, y, z] = [num(x), num(y), num(z)];
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    const f = (t) => t * t * (3 - 2 * t);
+    const u = f(x - xi), v = f(y - yi), w = f(z - zi);
+    const L = (a, b, t) => a + (b - a) * t;
+    const c = (dx, dy, dz) => hash3(xi + dx, yi + dy, zi + dz);
+    return L(
+      L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v),
+      L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w);
+  }
+  const list = (v) => {
+    if (!Array.isArray(v)) throw new ClayError('Hier wird eine Liste gebraucht, z.B. [1, 2, 3].');
+    return v;
+  };
+  const range = (a, b, st = 1) => {
+    if (b === undefined) { b = a; a = 0; } else b = num(b) + (num(st) > 0 ? 1e-9 : -1e-9);
+    const out = [];
+    for (let x = num(a); num(st) > 0 ? x < num(b) : x > num(b); x += num(st)) {
+      out.push(Math.round(x * 1e9) / 1e9);
+      if (out.length > 100000) throw new ClayError('range ist zu lang.');
+    }
+    return out;
+  };
+
   const FUNCS = {
+    len: (v) => (typeof v === 'string' ? v.length : list(v).length), anzahl: (v) => list(v).length,
+    pick: (v) => { list(v); return v[Math.floor(state.rng() * v.length)]; },
+    range, bereich: range,
+    lerp: (a, b, t) => num(a) + (num(b) - num(a)) * num(t),
+    clamp: (x, a, b) => Math.min(num(b), Math.max(num(a), num(x))),
+    noise, rauschen: noise,
+    atan2: (y, x) => Math.atan2(num(y), num(x)) / DEG,
+    asin: (x) => Math.asin(num(x)) / DEG, acos: (x) => Math.acos(num(x)) / DEG,
     sin: (d) => Math.sin(num(d) * DEG),
     cos: (d) => Math.cos(num(d) * DEG),
     tan: (d) => Math.tan(num(d) * DEG),
@@ -255,13 +295,14 @@
 
   function num(v) {
     if (typeof v === 'boolean') return v ? 1 : 0;
+    if (Array.isArray(v)) throw new ClayError('Hier wird eine Zahl gebraucht, nicht eine Liste. Mit liste[i] bekommst du einen Eintrag.');
     if (typeof v !== 'number') throw new ClayError(`Hier wird eine Zahl gebraucht, nicht "${v}".`);
     if (!isFinite(v)) throw new ClayError('Das Ergebnis ist keine gültige Zahl (z.B. durch 0 geteilt?).');
     return v;
   }
 
   function tokenize(src) {
-    const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)|(<=|>=|==|!=|[-+*/%^(),<>=]))/y;
+    const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)|(<=|>=|==|!=|[-+*/%^(),<>=\[\]]))/y;
     const out = [];
     while (re.lastIndex < src.length) {
       const start = re.lastIndex;
@@ -294,7 +335,7 @@
       while (isWord(peek(), 'or', 'oder')) {
         p++;
         const l = a, r = parseAnd();
-        a = (e) => Boolean(l(e)) || Boolean(r(e));
+        a = (e) => l(e) || r(e);
       }
       return a;
     }
@@ -303,7 +344,7 @@
       while (isWord(peek(), 'and', 'und')) {
         p++;
         const l = a, r = parseNot();
-        a = (e) => Boolean(l(e)) && Boolean(r(e));
+        a = (e) => l(e) && r(e);
       }
       return a;
     }
@@ -360,7 +401,7 @@
       return parsePow();
     }
     function parsePow() {
-      const base = parsePrimary();
+      const base = parsePostfix();
       if (isOp(peek(), '^')) {
         p++;
         const ex = parseUnary();
@@ -368,8 +409,33 @@
       }
       return base;
     }
+    function parsePostfix() {
+      let a = parsePrimary();
+      while (isOp(peek(), '[')) {
+        p++;
+        const base = a, ix = parseOr();
+        if (!isOp(toks[p++], ']')) throw new ClayError(`In "${src}" fehlt eine "]".`);
+        a = (e) => {
+          const L = base(e);
+          if (!Array.isArray(L) && typeof L !== 'string') throw new ClayError('[ ] geht nur bei Listen und Texten.');
+          if (!L.length) throw new ClayError('Die Liste ist leer.');
+          const i = Math.floor(num(ix(e)));
+          return L[((i % L.length) + L.length) % L.length];
+        };
+      }
+      return a;
+    }
     function parsePrimary() {
       const t = toks[p++];
+      if (isOp(t, '[')) {
+        const items = [];
+        if (!isOp(peek(), ']')) {
+          items.push(parseOr());
+          while (isOp(peek(), ',')) { p++; items.push(parseOr()); }
+        }
+        if (!isOp(toks[p++], ']')) throw new ClayError(`In "${src}" fehlt eine "]".`);
+        return (e) => items.map((f) => f(e));
+      }
       if (!t) throw new ClayError(`Der Ausdruck "${src}" ist unvollständig.`);
       if (t.t === 'num' || t.t === 'str') { const v = t.v; return () => v; }
       if (isOp(t, '(')) {
@@ -380,17 +446,28 @@
       if (t.t === 'id') {
         const name = t.v;
         const lower = name.toLowerCase();
+        if (isOp(peek(), '(') && (lower === 'if' || lower === 'wenn')) {
+          // if(bedingung, dann, sonst) – rechnet nur den Teil aus, der gebraucht wird
+          p++;
+          const c = parseOr();
+          if (!isOp(toks[p++], ',')) throw new ClayError('So geht es:  if(bedingung, wert1, wert2)');
+          const a = parseOr();
+          if (!isOp(toks[p++], ',')) throw new ClayError('So geht es:  if(bedingung, wert1, wert2)');
+          const b = parseOr();
+          if (!isOp(toks[p++], ')')) throw new ClayError(`Bei "${name}(" fehlt eine ")".`);
+          return (e) => (c(e) ? a(e) : b(e));
+        }
         if (isOp(peek(), '(')) {
           p++;
           const fn = FUNCS[lower];
-          if (!fn) throw new ClayError(`Die Funktion "${name}" gibt es nicht.${suggest(lower, Object.keys(FUNCS))}`);
           const args = [];
           if (!isOp(peek(), ')')) {
             args.push(parseOr());
             while (isOp(peek(), ',')) { p++; args.push(parseOr()); }
           }
           if (!isOp(toks[p++], ')')) throw new ClayError(`Bei "${name}(" fehlt eine ")".`);
-          return (e) => fn(...args.map((a) => a(e)));
+          if (fn) return (e) => fn(...args.map((a) => a(e)));
+          return (e) => callUserFn(e, name, args.map((a) => a(e)));
         }
         if (lower in CONSTANTS) { const v = CONSTANTS[lower]; return () => v; }
         return (e) => e.get(name);
@@ -405,6 +482,28 @@
   }
 
   const evalExpr = (src, env) => compile(src)(env);
+
+  // Eigene Funktionen:  fn hoch(x) = x * x
+  function callUserFn(env, name, values) {
+    const holder = env.lookup('%' + name.toLowerCase());
+    if (!holder) {
+      const own = [];
+      for (let e = env; e; e = e.parent) for (const k of e.vars.keys()) if (k.startsWith('%')) own.push(k.slice(1));
+      throw new ClayError(`Die Funktion "${name}" gibt es nicht.${suggest(name.toLowerCase(), [...Object.keys(FUNCS), ...own])}`);
+    }
+    const f = holder.vars.get('%' + name.toLowerCase());
+    if (values.length !== f.params.length) {
+      throw new ClayError(`"${f.name}" braucht ${f.params.length} Wert(e) (${f.params.join(', ')}), bekommen hat sie ${values.length}.`);
+    }
+    if (++state.fnDepth > 200) throw new ClayError(`"${f.name}" ruft sich zu oft selbst auf.`);
+    try {
+      const local = new Env(f.env);
+      f.params.forEach((prm, i) => local.def(prm, values[i]));
+      return compile(f.expr)(local);
+    } finally {
+      state.fnDepth--;
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Variablen
@@ -472,6 +571,51 @@
           continue;
         }
 
+        if (k === 'repeat' && words.length >= 3 && ['from', 'in'].includes(kw(words[2]))) {
+          // repeat i from 1 to 10 step 2   |   repeat farbe in ["red", "blue"]
+          const varName = words[1];
+          if (!isIdent(varName) || isReserved(varName)) throw new ClayError(`"${varName}" geht nicht als Name für den Zähler.`, line);
+          let stmt;
+          if (kw(words[2]) === 'in') {
+            if (words.length !== 4) throw new ClayError('So geht es:  repeat farbe in ["red", "blue"]   (Liste ohne Leerzeichen oder in Klammern)', line);
+            stmt = { k: 'each', varName, list: words[3] };
+          } else {
+            const w = words.slice(3);
+            if (w.length < 3 || kw(w[1]) !== 'to' || (w.length !== 3 && (w.length !== 5 || kw(w[3]) !== 'step'))) {
+              throw new ClayError('So geht es:  repeat i from 1 to 10   oder   repeat i from 0 to 1 step 0.1', line);
+            }
+            stmt = { k: 'range', varName, from: w[0], to: w[2], step: w[4] || '1' };
+          }
+          const blk = parseBlock(['end'], line, 'repeat');
+          body.push(Object.assign(stmt, { body: blk.body, line }));
+          continue;
+        }
+
+        if (k === 'array') {
+          // array 12 rotate 30 as k   ...   end
+          let w = words.slice(1);
+          if (!w.length) throw new ClayError('Wie viele Kopien? Zum Beispiel:  array 8 rotate 45', line);
+          let varName = null;
+          if (w.length >= 3 && kw(w[w.length - 2]) === 'as') {
+            varName = w[w.length - 1];
+            if (!isIdent(varName) || isReserved(varName)) throw new ClayError(`"${varName}" geht nicht als Name für den Zähler.`, line);
+            w = w.slice(0, -2);
+          }
+          const blk = parseBlock(['end'], line, 'array');
+          body.push({ k: 'array', count: w[0], words: w.slice(1), varName, body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'fn') {
+          const m = /^([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)\s*\(([^)]*)\)\s*=(.+)$/.exec(text.slice(words[0].length).trim());
+          if (!m) throw new ClayError('So geht eine eigene Funktion:  fn hoch(x) = x * x', line);
+          const params = m[2].split(',').map((x) => x.trim()).filter(Boolean);
+          for (const prm of params) if (!isIdent(prm)) throw new ClayError(`"${prm}" geht nicht als Name für einen Wert.`, line);
+          if (FUNCS[m[1].toLowerCase()]) throw new ClayError(`"${m[1]}" gibt es schon als Funktion. Nimm einen anderen Namen.`, line);
+          body.push({ k: 'fn', name: m[1], params, expr: m[3].trim(), line });
+          continue;
+        }
+
         if (k === 'repeat') {
           let w = words.slice(1);
           if (!w.length) throw new ClayError('Wie oft? Zum Beispiel:  repeat 5 as i', line);
@@ -511,9 +655,16 @@
           const name = words[1];
           if (!name || !isIdent(name)) throw new ClayError('So geht define:  define baum hoehe   ...   end', line);
           if (isReserved(name) || kw(name) in PROPS) throw new ClayError(`"${name}" ist schon ein Befehlswort. Nimm einen anderen Namen.`, line);
-          const params = words.slice(2);
+          // Werte dürfen einen Standardwert haben:  define baum h=2 farbe="green"
+          const params = words.slice(2).map((prm) => {
+            const m = /^([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)(?:=(.+))?$/.exec(prm);
+            if (!m || isReserved(m[1])) throw new ClayError(`"${prm}" geht nicht als Name für einen Wert.`, line);
+            return { name: m[1], def: m[2] === undefined ? null : m[2] };
+          });
+          let seenDefault = false;
           for (const prm of params) {
-            if (!isIdent(prm) || isReserved(prm)) throw new ClayError(`"${prm}" geht nicht als Name für einen Wert.`, line);
+            if (prm.def !== null) seenDefault = true;
+            else if (seenDefault) throw new ClayError(`"${prm.name}" braucht auch einen Standardwert, weil ein Wert davor einen hat.`, line);
           }
           const blk = parseBlock(['end'], line, 'define');
           body.push({ k: 'define', name, params, body: blk.body, line });
@@ -580,9 +731,10 @@
   // Farben und Materialien
   // ---------------------------------------------------------------------------
 
+  // Alle Farbnamen aus dem Web (CSS), damit Clay überall gleich funktioniert
+  const CSS_COLORS = new Set(('aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen').split(' '));
   function isCssColor(name) {
-    if (typeof CSS !== 'undefined' && CSS.supports) return CSS.supports('color', name);
-    return BASIC_COLORS.includes(name);
+    return CSS_COLORS.has(name);
   }
 
   function colorFromString(s) {
@@ -716,6 +868,7 @@
   function run(src) {
     const ast = parse(src);
     state.rng = mulberry32(1);
+    state.fnDepth = 0;
     let steps = 0;
     let shapes = 0;
 
@@ -723,6 +876,7 @@
       // "define" gilt im ganzen Block, auch vor der Zeile, in der es steht
       for (const s of stmts) {
         if (s.k === 'define') ctx.env.def('@' + s.name.toLowerCase(), { name: s.name, params: s.params, body: s.body, env: ctx.env });
+        if (s.k === 'fn') ctx.env.def('%' + s.name.toLowerCase(), { name: s.name, params: s.params, expr: s.expr, env: ctx.env });
       }
       for (const s of stmts) {
         if (++steps > LIMITS.steps) throw new ClayError('Das sind zu viele Schritte – ist eine Schleife zu groß?', s.line);
@@ -755,6 +909,50 @@
     function execStmt(s, ctx) {
       switch (s.k) {
         case 'define': return;
+        case 'fn': return;
+        case 'range': {
+          const a = num(evalExpr(s.from, ctx.env)), b = num(evalExpr(s.to, ctx.env)), st = num(evalExpr(s.step, ctx.env));
+          if (st === 0) throw new ClayError('"step" darf nicht 0 sein.');
+          if (Math.abs((b - a) / st) > 100000) throw new ClayError('Diese Schleife ist zu lang (höchstens 100000 Runden).');
+          const eps = Math.abs(st) * 1e-9;
+          for (let x = a; st > 0 ? x <= b + eps : x >= b - eps; x += st) {
+            const c = child(ctx);
+            c.env.def(s.varName, Math.round(x * 1e9) / 1e9);
+            execBlock(s.body, c);
+          }
+          return;
+        }
+        case 'each': {
+          const items = evalExpr(s.list, ctx.env);
+          const arr = typeof items === 'string' ? [...items] : list(items);
+          for (const item of arr) {
+            const c = child(ctx);
+            c.env.def(s.varName, item);
+            execBlock(s.body, c);
+          }
+          return;
+        }
+        case 'array': {
+          const n = Math.floor(num(evalExpr(s.count, ctx.env)));
+          if (n > 10000) throw new ClayError('array geht höchstens bis 10000 Kopien.');
+          const props = readProps(s.words, 0, ctx.env, ['at', 'rotate', 'scale']);
+          const step = transformOf(props);
+          const node = { type: 'group', name: 'array', children: [], line: s.line, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+          for (let k = 0; k < n; k++) {
+            const copy = {
+              type: 'group', name: 'Kopie ' + (k + 1), children: [], line: s.line,
+              position: step.position.map((v) => v * k),
+              rotation: step.rotation.map((v) => v * k),
+              scale: step.scale.map((v) => Math.pow(v, k)),
+            };
+            const c = child(ctx, { out: copy.children });
+            if (s.varName) c.env.def(s.varName, k);
+            execBlock(s.body, c);
+            node.children.push(copy);
+          }
+          push(ctx, node);
+          return;
+        }
         case 'let':
           ctx.env.set(s.name, evalExpr(s.expr, ctx.env));
           return;
@@ -871,14 +1069,16 @@
             args.push(w);
             i++;
           }
-          if (args.length !== def.params.length) {
-            const need = def.params.length ? `${def.params.length} Wert(e): ${def.params.join(', ')}` : 'keine Werte';
-            throw new ClayError(`"${def.name}" braucht ${need} – bekommen hat es ${args.length}.`);
+          const required = def.params.filter((prm) => prm.def === null).length;
+          if (args.length < required) {
+            const names = def.params.map((prm) => (prm.def === null ? prm.name : `${prm.name}=${prm.def}`)).join(', ');
+            throw new ClayError(`"${def.name}" braucht mindestens ${required} Wert(e) (${names}) – bekommen hat es ${args.length}.`);
           }
           const values = args.map((a) => evalExpr(a, ctx.env));
+          for (let d = args.length; d < def.params.length; d++) values.push(evalExpr(def.params[d].def, def.env));
           if (ctx.depth + 1 > LIMITS.depth) throw new ClayError(`"${def.name}" ruft sich zu oft selbst auf.`);
           const env = new Env(def.env);
-          def.params.forEach((p, idx) => env.def(p, values[idx]));
+          def.params.forEach((prm, idx) => env.def(prm.name, values[idx]));
           if (ctx.points) {
             // Innerhalb von lathe/extrude/pipe darf ein eigener Befehl Punkte liefern
             if (i < s.words.length) throw new ClayError(`Mit "${s.words[i]}" weiß ich hier nichts anzufangen.`);
@@ -906,8 +1106,64 @@
     return BLOCK_OPENERS.includes(kw(t.split(/\s+/)[0]));
   }
 
+  // ---------------------------------------------------------------------------
+  // Für den Editor: eine Eigenschaft in einer Zeile ändern, z.B. "at" nachdem
+  // ein Objekt mit der Maus verschoben wurde.
+  // ---------------------------------------------------------------------------
+
+  const LITERAL = /^[-+]?(\d+\.?\d*|\.\d+)$/;
+
+  function lineInfo(lineText) {
+    const ci = commentIndex(lineText);
+    const code = ci < 0 ? lineText : lineText.slice(0, ci);
+    let words;
+    try { words = splitWords(code.trim(), 0); } catch (e) { return null; }
+    return { indent: /^\s*/.exec(code)[0], words, comment: ci < 0 ? '' : lineText.slice(ci) };
+  }
+
+  function findProp(words, prop) {
+    for (let i = 1; i < words.length; i++) {
+      if (kw(words[i]) !== prop) continue;
+      let j = i + 1;
+      while (j < words.length && j - i - 1 < PROPS[prop][1] && !(kw(words[j]) in PROPS)) j++;
+      return { index: i, args: words.slice(i + 1, j) };
+    }
+    return null;
+  }
+
+  const lineProp = {
+    // Darf die Eigenschaft geändert werden? (Nein, wenn dort gerechnet wird, z.B. "at x 0 0")
+    editable(lineText, prop) {
+      const info = lineInfo(lineText);
+      if (!info || !info.words.length) return false;
+      const f = findProp(info.words, prop);
+      if (!f) return true;
+      if (prop === 'color' || prop === 'material') return f.args.length > 0;
+      return f.args.every((a) => LITERAL.test(a));
+    },
+    get(lineText, prop) {
+      const info = lineInfo(lineText);
+      const f = info && findProp(info.words, prop);
+      return f ? f.args : null;
+    },
+    // values = Liste von Wörtern, oder null zum Entfernen
+    set(lineText, prop, values) {
+      const info = lineInfo(lineText);
+      if (!info) return null;
+      const { indent, words, comment } = info;
+      const f = findProp(words, prop);
+      if (f) {
+        if (values === null) words.splice(f.index, 1 + f.args.length);
+        else words.splice(f.index + 1, f.args.length, ...values);
+      } else if (values !== null) {
+        words.push(prop, ...values);
+      }
+      return indent + words.join(' ') + (comment ? '  ' + comment : '');
+    },
+  };
+
   const Clay = {
-    run, parse, ClayError, commentIndex, opensBlock, kw,
+    run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS,
     SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
   };

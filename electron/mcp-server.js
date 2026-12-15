@@ -1,0 +1,302 @@
+#!/usr/bin/env node
+// ClayStudio MCP-Server
+// ---------------------
+// Verbindet Claude (Claude Desktop, Claude Code, ...) mit dem laufenden
+// ClayStudio-Programm. Claude startet dieses Skript und spricht über
+// stdin/stdout mit ihm (JSON-RPC, eine Nachricht pro Zeile). Das Skript gibt
+// die Anfragen über eine lokale Verbindung (127.0.0.1 + geheimer Schlüssel)
+// an ClayStudio weiter. Es braucht keine zusätzlichen Pakete.
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+
+const VERSION = '3.0.0';
+const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
+
+function argValue(name) {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : null;
+}
+
+function defaultBridgeFile() {
+  const home = os.homedir();
+  const base = process.platform === 'win32'
+    ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+    : process.platform === 'darwin'
+      ? path.join(home, 'Library', 'Application Support')
+      : process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+  return path.join(base, 'ClayStudio', 'mcp-bridge.json');
+}
+
+const BRIDGE_FILE = argValue('--bridge') || defaultBridgeFile();
+
+// ---------------------------------------------------------------------------
+// Verbindung zum Programm
+// ---------------------------------------------------------------------------
+
+function readBridge() {
+  try { return JSON.parse(fs.readFileSync(BRIDGE_FILE, 'utf8')); } catch { return null; }
+}
+
+class NotRunning extends Error {}
+
+function post(info, method, params, timeoutMs = 90000) {
+  return new Promise((resolve, reject) => {
+    if (!info || !info.port || !info.token) return reject(new NotRunning('keine Verbindungsdaten'));
+    const body = JSON.stringify({ method, params });
+    const req = http.request({
+      host: '127.0.0.1',
+      port: info.port,
+      path: '/rpc',
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-claystudio-token': info.token },
+      timeout: timeoutMs,
+    }, (res) => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => {
+        if (res.statusCode === 403) return reject(new NotRunning('falscher Schlüssel'));
+        try {
+          const msg = JSON.parse(data);
+          if (msg.error) reject(new Error(msg.error)); else resolve(msg.result);
+        } catch (e) {
+          reject(new Error('Ungültige Antwort von ClayStudio.'));
+        }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('ClayStudio hat nicht rechtzeitig geantwortet.')));
+    req.on('error', (e) => reject(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH'].includes(e.code) ? new NotRunning(e.message) : e));
+    req.end(body);
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Startet ClayStudio, wenn es nicht offen ist
+async function launchAndWait(old) {
+  if (!old || !old.launch || !fs.existsSync(old.launch)) {
+    throw new Error('ClayStudio ist nicht geöffnet. Bitte starte ClayStudio und versuche es dann nochmal.');
+  }
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  spawn(old.launch, old.args || [], { detached: true, stdio: 'ignore', env, windowsHide: false }).unref();
+  for (let t = 0; t < 90; t++) {
+    await sleep(500);
+    const info = readBridge();
+    if (info && info.startedAt !== old.startedAt && info.ready) return info;
+  }
+  throw new Error('ClayStudio wurde gestartet, hat sich aber nicht gemeldet. Bitte öffne ClayStudio von Hand.');
+}
+
+async function call(method, params = {}) {
+  let info = readBridge();
+  try {
+    return await post(info, method, params);
+  } catch (e) {
+    if (!(e instanceof NotRunning)) throw e;
+    info = await launchAndWait(info);
+    return post(info, method, params);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Werkzeuge für Claude
+// ---------------------------------------------------------------------------
+
+const VIEW_NAMES = ['iso', 'front', 'back', 'left', 'right', 'top', 'current'];
+
+const TOOLS = [
+  {
+    name: 'language_reference',
+    description: 'Returns the full reference of the Clay modeling language used by ClayStudio (shapes, properties, colors, materials, loops, lists, functions, define, array, boolean ops, mirror, lathe/extrude/pipe, text). Read this once before writing Clay code.',
+    inputSchema: { type: 'object', properties: {} },
+    run: async () => text(await call('reference')),
+  },
+  {
+    name: 'get_code',
+    description: 'Returns the Clay code currently open in ClayStudio, the model title, and whether it runs without errors (with line number and message if not).',
+    inputSchema: { type: 'object', properties: {} },
+    run: async () => {
+      const r = await call('get_code');
+      return text(`${statusText(r)}\n\nTitel: ${r.title}\n\n\`\`\`clay\n${r.code}\n\`\`\``);
+    },
+  },
+  {
+    name: 'set_code',
+    description: 'Replaces the whole Clay code in ClayStudio and rebuilds the 3D model immediately (the user can undo with Ctrl+Z). Returns errors with line numbers if the code does not run. Set screenshot=true to also get a picture of the result.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: 'The complete Clay program.' },
+        title: { type: 'string', description: 'Optional new model title (used as file name when saving/exporting).' },
+        screenshot: { type: 'boolean', description: 'Also return an image of the model (iso view). Default false.' },
+      },
+      required: ['code'],
+    },
+    run: async (a) => withShot(await call('set_code', { code: a.code, title: a.title }), a.screenshot),
+  },
+  {
+    name: 'edit_code',
+    description: 'Changes part of the Clay code: replaces old_text (must occur exactly once) with new_text, then rebuilds. Use for small fixes instead of rewriting everything.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        old_text: { type: 'string', description: 'Exact text to replace, unique in the code.' },
+        new_text: { type: 'string', description: 'Replacement text.' },
+        screenshot: { type: 'boolean', description: 'Also return an image of the model. Default false.' },
+      },
+      required: ['old_text', 'new_text'],
+    },
+    run: async (a) => withShot(await call('edit_code', { old_text: a.old_text, new_text: a.new_text }), a.screenshot),
+  },
+  {
+    name: 'screenshot',
+    description: 'Renders the current model and returns images so you can check how it looks. Views: iso (3/4 view, default), front, back, left, right, top, or current (the user\'s camera). Pass several views to see the model from all sides.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        views: { type: 'array', items: { type: 'string', enum: VIEW_NAMES }, description: 'Views to render (max 6). Default ["iso"].' },
+        size: { type: 'number', description: 'Image width in pixels (200-1600). Default 900.' },
+      },
+    },
+    run: async (a) => {
+      const r = await call('screenshot', { views: a.views, size: a.size });
+      const content = [{ type: 'text', text: statusText(r) }];
+      for (const img of r.images) {
+        content.push({ type: 'text', text: `Ansicht: ${img.view}` });
+        content.push({ type: 'image', data: img.data, mimeType: 'image/png' });
+      }
+      return { content };
+    },
+  },
+  {
+    name: 'get_scene',
+    description: 'Lists the objects of the built model as a tree: code line, kind, position/rotation/scale from the code, color/material and world-space bounding box (worldMin/worldMax). Useful to check sizes, overlaps and placement.',
+    inputSchema: { type: 'object', properties: {} },
+    run: async () => {
+      const r = await call('scene');
+      return text(`${statusText(r)}\n\n${JSON.stringify(r.items, null, 1)}`);
+    },
+  },
+  {
+    name: 'get_example',
+    description: 'Without a name: lists the built-in example models. With a name: returns that example\'s Clay code (good for learning the style).',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' } } },
+    run: async (a) => {
+      const r = await call('examples', { name: a.name });
+      return text(r.names ? 'Beispiele: ' + r.names.join(', ') : `\`\`\`clay\n${r.code}\n\`\`\``);
+    },
+  },
+  {
+    name: 'export_model',
+    description: 'Exports the model to a file on the user\'s computer: stl (3D printing), obj, glb (with colors), or png (image). Without a path it is saved to Documents/ClayStudio. Returns the saved path.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        format: { type: 'string', enum: ['stl', 'obj', 'glb', 'png'] },
+        path: { type: 'string', description: 'Optional absolute file path or folder.' },
+      },
+      required: ['format'],
+    },
+    run: async (a) => {
+      const r = await call('export', { format: a.format, path: a.path });
+      return text(`Gespeichert: ${r.path}`);
+    },
+  },
+];
+
+function text(t) { return { content: [{ type: 'text', text: String(t) }] }; }
+
+function statusText(r) {
+  const head = r.ok
+    ? `Läuft ohne Fehler: ${r.shapes} Formen, Größe ${r.size.join(' × ')}.`
+    : `FEHLER${r.error && r.error.line ? ` in Zeile ${r.error.line}` : ''}: ${r.error ? r.error.message : '?'} (Das Bild zeigt noch das letzte funktionierende Modell.)`;
+  return head;
+}
+
+async function withShot(r, shot) {
+  const out = text(statusText(r));
+  if (shot && r.ok) {
+    const s = await call('screenshot', { views: ['iso'] });
+    out.content.push({ type: 'image', data: s.images[0].data, mimeType: 'image/png' });
+  }
+  if (!r.ok) out.isError = true;
+  return out;
+}
+
+const INSTRUCTIONS = [
+  'ClayStudio is a 3D modeling app. Models are written in the Clay language (simple line-based code, English or German keywords).',
+  'Workflow: 1) call language_reference once; 2) write the model with set_code; 3) if it reports an error, fix it with edit_code;',
+  '4) look at the result with screenshot (try several views) and improve proportions, colors and details; 5) export_model when the user wants a file.',
+  'The Y axis points up; the ground is at y = 0. Prefer define/group/array/repeat to keep code short. Write comments in the user\'s language.',
+].join(' ');
+
+// ---------------------------------------------------------------------------
+// JSON-RPC über stdin/stdout
+// ---------------------------------------------------------------------------
+
+function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
+
+async function handle(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  const { id, method, params } = msg;
+  if (id === undefined || id === null) return; // Benachrichtigung, keine Antwort nötig
+  try {
+    let result;
+    switch (method) {
+      case 'initialize': {
+        const asked = params && params.protocolVersion;
+        result = {
+          protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[PROTOCOLS.length - 1],
+          capabilities: { tools: {} },
+          serverInfo: { name: 'claystudio', title: 'ClayStudio', version: VERSION },
+          instructions: INSTRUCTIONS,
+        };
+        break;
+      }
+      case 'ping': result = {}; break;
+      case 'tools/list':
+        result = { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) };
+        break;
+      case 'tools/call': {
+        const tool = TOOLS.find((t) => t.name === (params && params.name));
+        if (!tool) { send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Unbekanntes Werkzeug: ' + (params && params.name) } }); return; }
+        try {
+          result = await tool.run((params && params.arguments) || {});
+        } catch (e) {
+          result = { content: [{ type: 'text', text: e.message || String(e) }], isError: true };
+        }
+        break;
+      }
+      case 'resources/list': result = { resources: [] }; break;
+      case 'prompts/list': result = { prompts: [] }; break;
+      default:
+        send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found: ' + method } });
+        return;
+    }
+    send({ jsonrpc: '2.0', id, result });
+  } catch (e) {
+    send({ jsonrpc: '2.0', id, error: { code: -32603, message: e.message || String(e) } });
+  }
+}
+
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  let nl;
+  while ((nl = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, nl).trim();
+    buffer = buffer.slice(nl + 1);
+    if (!line) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); continue; }
+    if (Array.isArray(msg)) msg.forEach(handle); else handle(msg);
+  }
+});
+process.stdin.on('end', () => process.exit(0));

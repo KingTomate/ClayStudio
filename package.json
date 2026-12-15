@@ -1,12 +1,12 @@
 {
   "name": "claystudio",
-  "version": "2.0.0",
-  "description": "3D-Modelle bauen mit der einfachen Sprache Clay",
+  "version": "3.0.0",
+  "description": "ClayStudio – 3D-Modelle bauen mit der einfachen Sprache Clay, wie Blender, mit Claude-Anschluss (MCP)",
   "main": "electron/main.js",
   "scripts": {
     "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2020 --loader:.json=json --outfile=app.bundle.js",
     "start": "npm run build && electron .",
-    "test": "node test/run-tests.js",
+    "test": "node test/run-tests.js && node test/mcp-test.js",
     "icon": "node build/make-icon.js",
     "dist": "npm run build && electron-builder --win"
   },
@@ -43,7 +43,9 @@
       "style.css",
       "clay.js",
       "examples.js",
+      "templates.js",
       "app.bundle.js",
+      "SPRACHE.md",
       "electron/**",
       "build/icon.png",
       "!node_modules/**/*"
@@ -85,7 +87,8 @@
       "artifactName": "ClayStudio-Setup-${version}.exe"
     },
     "portable": {
-      "artifactName": "ClayStudio-${version}-portable.exe"
+      "artifactName": "ClayStudio-${version}-portable.exe",
+      "splashImage": "build/splash.bmp"
     }
   }
 }

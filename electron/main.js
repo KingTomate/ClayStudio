@@ -1,10 +1,16 @@
 // ClayStudio als Desktop-Programm (Electron)
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
+const ICON = path.join(ROOT, 'build', 'icon.png');
 let win = null;
+let splash = null;
+let shown = false;
 let dirty = false;
 let pendingFile = clayFileFrom(process.argv);
 
@@ -27,20 +33,54 @@ if (!app.requestSingleInstanceLock()) {
     const file = clayFileFrom(argv);
     if (file) win.webContents.send('open-file', readClay(file));
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    createSplash();
+    createWindow();
+    startBridge();
+  });
 }
 
 app.on('window-all-closed', () => app.quit());
+
+// --- Ladebildschirm ----------------------------------------------------------
+
+function createSplash() {
+  splash = new BrowserWindow({
+    width: 460,
+    height: 300,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    center: true,
+    backgroundColor: '#232323',
+    icon: ICON,
+    title: 'ClayStudio',
+    webPreferences: { sandbox: true, contextIsolation: true },
+  });
+  splash.loadFile(path.join(__dirname, 'splash.html'));
+  splash.on('closed', () => { splash = null; });
+}
+
+function showMain() {
+  if (shown || !win) return;
+  shown = true;
+  win.maximize();
+  win.show();
+  win.focus();
+  if (splash) splash.destroy();
+}
+
+// --- Hauptfenster -------------------------------------------------------------
 
 function createWindow() {
   win = new BrowserWindow({
     width: 1400,
     height: 900,
-    minWidth: 800,
-    minHeight: 500,
+    minWidth: 900,
+    minHeight: 560,
     title: 'ClayStudio',
-    backgroundColor: '#15161b',
-    icon: path.join(ROOT, 'build', 'icon.png'),
+    backgroundColor: '#232323',
+    icon: ICON,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -49,7 +89,10 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+  // Falls die Seite sich nicht meldet: trotzdem nach ein paar Sekunden zeigen
+  win.once('ready-to-show', () => setTimeout(showMain, 8000));
+  win.webContents.on('did-fail-load', showMain);
+  win.webContents.on('render-process-gone', showMain);
   win.loadFile(path.join(ROOT, 'index.html'));
 
   // Links nach außen im normalen Browser öffnen, nicht im Programm
@@ -76,6 +119,12 @@ function createWindow() {
 
   Menu.setApplicationMenu(buildMenu());
 }
+
+ipcMain.on('app-ready', () => {
+  rendererReady = true;
+  writeBridgeFile();
+  showMain();
+});
 
 const send = (action) => () => win && win.webContents.send('menu', action);
 
@@ -106,13 +155,16 @@ function buildMenu() {
     {
       label: 'Bearbeiten',
       submenu: [
-        { label: 'Rückgängig', role: 'undo' },
-        { label: 'Wiederholen', role: 'redo' },
+        // Eigene Rückgängig-Funktion: geht auch, wenn gerade das 3D-Bild aktiv ist
+        { label: 'Rückgängig', accelerator: 'CmdOrCtrl+Z', click: send('undo') },
+        { label: 'Wiederholen', accelerator: 'CmdOrCtrl+Y', click: send('redo') },
         { type: 'separator' },
         { label: 'Ausschneiden', role: 'cut' },
         { label: 'Kopieren', role: 'copy' },
         { label: 'Einfügen', role: 'paste' },
         { label: 'Alles auswählen', role: 'selectAll' },
+        { type: 'separator' },
+        { label: 'Objekt hinzufügen … (Umschalt+A)', click: send('add') },
       ],
     },
     {
@@ -127,6 +179,12 @@ function buildMenu() {
         { label: 'Vollbild', role: 'togglefullscreen' },
         { type: 'separator' },
         { label: 'Entwicklerwerkzeuge', role: 'toggleDevTools' },
+      ],
+    },
+    {
+      label: 'Claude',
+      submenu: [
+        { label: 'Mit Claude verbinden (MCP) …', click: send('claude') },
       ],
     },
     {
@@ -198,4 +256,223 @@ ipcMain.handle('save-file', async (_e, { name, ext, data }) => {
 ipcMain.on('set-dirty', (_e, v) => {
   dirty = Boolean(v);
   if (win) win.setDocumentEdited(dirty);
+});
+
+ipcMain.on('copy', (_e, text) => clipboard.writeText(String(text)));
+
+// ============================================================================
+// Brücke für Claude (MCP)
+// ----------------------------------------------------------------------------
+// Ein kleiner Server nur auf 127.0.0.1 mit geheimem Schlüssel. Das Skript
+// mcp-server.js (das Claude startet) schickt seine Anfragen hierher, und wir
+// geben sie an die Seite weiter.
+// ============================================================================
+
+const bridgeFile = () => path.join(app.getPath('userData'), 'mcp-bridge.json');
+const serverCopy = () => path.join(app.getPath('userData'), 'mcp-server.js');
+const bridge = { port: 0, token: crypto.randomBytes(24).toString('hex'), startedAt: Date.now() };
+let rendererReady = false;
+let rpcId = 0;
+const pendingRpc = new Map();
+
+function launchInfo() {
+  if (process.env.PORTABLE_EXECUTABLE_FILE) return { launch: process.env.PORTABLE_EXECUTABLE_FILE, args: [] };
+  if (app.isPackaged) return { launch: process.execPath, args: [] };
+  return { launch: process.execPath, args: [ROOT] };
+}
+
+function writeBridgeFile() {
+  if (!bridge.port) return;
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(bridgeFile(), JSON.stringify({
+      port: bridge.port, token: bridge.token, pid: process.pid, startedAt: bridge.startedAt,
+      ready: rendererReady, version: app.getVersion(), ...launchInfo(),
+    }, null, 2), { mode: 0o600 });
+  } catch (e) {
+    console.error('Brücken-Datei:', e);
+  }
+}
+
+function startBridge() {
+  // Das MCP-Skript an einen festen Ort kopieren (im Programm liegt es gepackt)
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(serverCopy(), fs.readFileSync(path.join(__dirname, 'mcp-server.js')));
+  } catch (e) {
+    console.error('MCP-Skript kopieren:', e);
+  }
+
+  const server = http.createServer((req, res) => {
+    if (req.method !== 'POST' || req.url !== '/rpc' || req.headers['x-claystudio-token'] !== bridge.token) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (c) => {
+      body += c;
+      if (body.length > 20e6) req.destroy();
+    });
+    req.on('end', async () => {
+      let reply;
+      try {
+        const { method, params } = JSON.parse(body);
+        reply = { result: await handleRpc(String(method), params || {}) };
+      } catch (e) {
+        reply = { error: e.message || String(e) };
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(reply));
+    });
+  });
+  server.on('error', (e) => console.error('Brücke:', e));
+  server.listen(0, '127.0.0.1', () => {
+    bridge.port = server.address().port;
+    writeBridgeFile();
+  });
+  app.on('will-quit', () => {
+    server.close();
+    try {
+      const info = JSON.parse(fs.readFileSync(bridgeFile(), 'utf8'));
+      if (info.pid === process.pid) fs.writeFileSync(bridgeFile(), JSON.stringify({ ...info, port: 0, token: '', ready: false }));
+    } catch { /* egal */ }
+  });
+}
+
+function askRenderer(method, params, timeoutMs = 60000) {
+  if (!win || !rendererReady) return Promise.reject(new Error('ClayStudio startet gerade noch. Bitte gleich nochmal versuchen.'));
+  const id = ++rpcId;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingRpc.delete(id);
+      reject(new Error('ClayStudio hat nicht rechtzeitig geantwortet.'));
+    }, timeoutMs);
+    pendingRpc.set(id, { resolve, reject, timer });
+    win.webContents.send('mcp-request', { id, method, params });
+  });
+}
+
+ipcMain.on('mcp-response', (_e, { id, result, error }) => {
+  const p = pendingRpc.get(id);
+  if (!p) return;
+  pendingRpc.delete(id);
+  clearTimeout(p.timer);
+  if (error) p.reject(new Error(error)); else p.resolve(result);
+});
+
+async function handleRpc(method, params) {
+  if (method === 'reference') return fs.readFileSync(path.join(ROOT, 'SPRACHE.md'), 'utf8');
+  if (method === 'export') {
+    const r = await askRenderer('export', { format: params.format });
+    let target = params.path ? String(params.path) : path.join(app.getPath('documents'), 'ClayStudio');
+    const isDir = !path.extname(target) || (fs.existsSync(target) && fs.statSync(target).isDirectory());
+    if (isDir) target = path.join(target, `${r.title || 'modell'}.${r.ext}`);
+    else if (path.extname(target).toLowerCase() !== '.' + r.ext) target += '.' + r.ext;
+    if (!path.isAbsolute(target)) target = path.join(app.getPath('documents'), target);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, Buffer.from(r.data));
+    return { path: target };
+  }
+  return askRenderer(method, params);
+}
+
+// --- Claude einrichten ---------------------------------------------------------
+
+function which(cmd) {
+  try {
+    const r = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) return null;
+    const lines = r.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    // Unter Windows lieber .exe/.cmd als ein Skript ohne Endung
+    return lines.find((l) => /\.(exe|cmd)$/i.test(l)) || lines[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+function mcpSetup() {
+  const portable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
+  const node = which('node');
+  let command = null;
+  let env = null;
+  let warning = '';
+  if (!portable) {
+    // Das Programm selbst kann das Skript ausführen – dafür braucht man kein Node.js
+    command = process.execPath;
+    env = { ELECTRON_RUN_AS_NODE: '1' };
+  } else if (node) {
+    command = node;
+  } else {
+    warning = 'Du benutzt die portable Version und Node.js ist nicht installiert. Installiere ClayStudio mit dem Setup (ClayStudio-Setup.exe) oder installiere Node.js, dann klappt die Verbindung.';
+  }
+  const args = [serverCopy(), '--bridge', bridgeFile()];
+  const server = { command: command || 'node', args, ...(env ? { env } : {}) };
+  const q = (s) => `"${s}"`;
+  const codeCommand = `claude mcp add claystudio --scope user ${env ? '-e ELECTRON_RUN_AS_NODE=1 ' : ''}-- ${q(server.command)} ${args.map(q).join(' ')}`;
+  return { server, canRun: Boolean(command), warning, codeCommand, claudeCli: which('claude') };
+}
+
+ipcMain.handle('mcp-info', () => mcpSetup());
+
+function claudeDesktopConfigs() {
+  const home = require('os').homedir();
+  if (process.platform === 'darwin') return [path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')];
+  if (process.platform !== 'win32') return [path.join(home, '.config', 'Claude', 'claude_desktop_config.json')];
+  const list = [path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')];
+  // Die Store-Version von Claude speichert woanders
+  const pkgs = path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Packages');
+  try {
+    for (const d of fs.readdirSync(pkgs)) {
+      if (!/^Claude_/i.test(d)) continue;
+      const dir = path.join(pkgs, d, 'LocalCache', 'Roaming', 'Claude');
+      if (fs.existsSync(dir)) list.push(path.join(dir, 'claude_desktop_config.json'));
+    }
+  } catch { /* gibt es nicht */ }
+  return list;
+}
+
+ipcMain.handle('mcp-install', (_e, target) => {
+  const setup = mcpSetup();
+  if (!setup.canRun) return { ok: false, message: setup.warning };
+  try {
+    if (target === 'desktop') {
+      const written = [];
+      const files = claudeDesktopConfigs();
+      const existing = files.filter((f) => fs.existsSync(path.dirname(f)));
+      for (const file of existing.length ? existing : [files[0]]) {
+        let cfg = {};
+        if (fs.existsSync(file)) {
+          const raw = fs.readFileSync(file, 'utf8');
+          try { cfg = raw.trim() ? JSON.parse(raw) : {}; } catch {
+            return { ok: false, message: `Die Datei ${file} ist kaputt (kein gültiges JSON). Ich habe sie nicht verändert.` };
+          }
+          fs.writeFileSync(file + '.bak', raw);
+        }
+        cfg.mcpServers = { ...(cfg.mcpServers || {}), claystudio: setup.server };
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+        written.push(file);
+      }
+      return { ok: true, message: `Eingetragen ✓ (${written.join(', ')}). Jetzt Claude Desktop ganz beenden und neu starten.` };
+    }
+    if (target === 'code') {
+      const cli = setup.claudeCli;
+      if (!cli) return { ok: false, message: 'Den Befehl "claude" habe ich nicht gefunden.' };
+      const useShell = /\.cmd$/i.test(cli);
+      const quote = (s) => (useShell ? `"${s}"` : s);
+      const run = (args) => spawnSync(useShell ? `"${cli}"` : cli, args.map(quote), { encoding: 'utf8', windowsHide: true, shell: useShell, timeout: 30000 });
+      run(['mcp', 'remove', 'claystudio', '--scope', 'user']);
+      const args = ['mcp', 'add', 'claystudio', '--scope', 'user'];
+      if (setup.server.env) args.push('-e', 'ELECTRON_RUN_AS_NODE=1');
+      args.push('--', setup.server.command, ...setup.server.args);
+      const r = run(args);
+      if (r.status !== 0) return { ok: false, message: 'Das hat nicht geklappt: ' + (r.stderr || r.stdout || r.error || '').toString().trim().slice(0, 300) };
+      return { ok: true, message: 'Eingetragen ✓ In Claude Code mit /mcp prüfen – dort steht dann claystudio.' };
+    }
+  } catch (e) {
+    return { ok: false, message: 'Fehler: ' + e.message };
+  }
+  return { ok: false, message: 'Unbekanntes Ziel.' };
 });

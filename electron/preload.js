@@ -1,4 +1,4 @@
-// Verbindet die Seite sicher mit den Datei-Funktionen des Programms
+// Verbindet die Seite sicher mit den Funktionen des Programms
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('claystudio', {
@@ -10,4 +10,18 @@ contextBridge.exposeInMainWorld('claystudio', {
   pathOf: (file) => { try { return webUtils.getPathForFile(file) || null; } catch { return null; } },
   onMenu: (cb) => ipcRenderer.on('menu', (_e, action) => cb(action)),
   onOpenFile: (cb) => ipcRenderer.on('open-file', (_e, file) => cb(file)),
+  appReady: () => ipcRenderer.send('app-ready'),
+  copy: (text) => ipcRenderer.send('copy', text),
+
+  // Claude (MCP)
+  mcpInfo: () => ipcRenderer.invoke('mcp-info'),
+  mcpInstall: (target) => ipcRenderer.invoke('mcp-install', target),
+  onMcpRequest: (handler) => ipcRenderer.on('mcp-request', async (_e, { id, method, params }) => {
+    try {
+      const result = await handler(method, params || {});
+      ipcRenderer.send('mcp-response', { id, result });
+    } catch (err) {
+      ipcRenderer.send('mcp-response', { id, error: String((err && err.message) || err) });
+    }
+  }),
 });
