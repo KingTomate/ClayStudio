@@ -1,7 +1,7 @@
 {
   "name": "claystudio",
   "version": "3.0.0",
-  "description": "ClayStudio – 3D-Modelle bauen mit der einfachen Sprache Clay, wie Blender, mit Claude-Anschluss (MCP)",
+  "description": "ClayStudio – build 3D models with the simple Clay language, Blender-style editing, and a Claude connection (MCP)",
   "main": "electron/main.js",
   "scripts": {
     "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2020 --loader:.json=json --outfile=app.bundle.js",
@@ -45,7 +45,7 @@
       "examples.js",
       "templates.js",
       "app.bundle.js",
-      "SPRACHE.md",
+      "LANGUAGE.md",
       "electron/**",
       "build/icon.png",
       "!node_modules/**/*"

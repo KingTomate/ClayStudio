@@ -191,7 +191,7 @@ function buildMenu() {
       label: 'Hilfe',
       submenu: [
         { label: 'Spickzettel', accelerator: 'F1', click: send('help') },
-        { label: 'Anleitung zur Sprache (online)', click: () => shell.openExternal('https://github.com/KingTomate/ClayStudio/blob/main/SPRACHE.md') },
+        { label: 'Anleitung zur Sprache (online, Englisch)', click: () => shell.openExternal('https://github.com/KingTomate/ClayStudio/blob/main/LANGUAGE.md') },
         { type: 'separator' },
         {
           label: 'Über ClayStudio',
@@ -363,7 +363,7 @@ ipcMain.on('mcp-response', (_e, { id, result, error }) => {
 });
 
 async function handleRpc(method, params) {
-  if (method === 'reference') return fs.readFileSync(path.join(ROOT, 'SPRACHE.md'), 'utf8');
+  if (method === 'reference') return fs.readFileSync(path.join(ROOT, 'LANGUAGE.md'), 'utf8');
   if (method === 'export') {
     const r = await askRenderer('export', { format: params.format });
     let target = params.path ? String(params.path) : path.join(app.getPath('documents'), 'ClayStudio');
