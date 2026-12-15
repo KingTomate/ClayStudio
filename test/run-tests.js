@@ -178,7 +178,7 @@ check('replace rotate with one value', () => {
 });
 
 console.log('Error messages:');
-check('list instead of number', () => expectError('let l = [1, 2]\ncube size l', 2, 'list'));
+check('list instead of number', () => expectError('let l = [1, 2]\ncube size (round(l))', 2, 'list'));
 check('unknown custom function', () => expectError('fn hoch(x) = x * x\ncube size (hohc(2))', 2, 'hoch'));
 check('define without required value', () => expectError('define t h\n  cube\nend\nt', 4, 'at least 1'));
 check('subtract with only one shape', () => expectError('subtract\n  cube\nend', 1, 'at least 2'));

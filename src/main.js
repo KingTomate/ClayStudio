@@ -159,7 +159,7 @@ renderer.setAnimationLoop(() => {
 // Building shapes
 // ============================================================================
 
-const OPEN_SHAPES = new Set(['plane', 'lathe', 'pipe']);
+const OPEN_SHAPES = new Set(['plane', 'lathe']);
 
 function makeGeometry(n) {
   const d = n.dims;
@@ -184,6 +184,11 @@ function makeGeometry(n) {
         bevelEnabled: d.round > 0, bevelThickness: d.round || 0, bevelSize: (d.round || 0) * 0.6, bevelSegments: 3,
       });
       g.center();
+      if (d.align === 'left' || d.align === 'right') {
+        g.computeBoundingBox();
+        const w = g.boundingBox.max.x - g.boundingBox.min.x;
+        g.translate(d.align === 'left' ? w / 2 : -w / 2, 0, 0);
+      }
       return g;
     }
     case 'lathe':
@@ -197,11 +202,8 @@ function makeGeometry(n) {
       g.translate(0, 0, -d.depth / 2);
       return g;
     }
-    case 'pipe': {
-      const curve = new THREE.CatmullRomCurve3(n.points.map((p) => new THREE.Vector3(...p)));
-      const steps = Math.min(3000, Math.max(64, n.points.length * 6));
-      return new THREE.TubeGeometry(curve, steps, d.radius, d.segments || 16, false);
-    }
+    case 'pipe': return pipeGeometry(n);
+    case 'loft': return loftGeometry(n);
   }
   throw new Error('Unknown shape ' + n.shape);
 }
@@ -333,6 +335,442 @@ function buildCsg(n) {
   return mesh;
 }
 
+// --- Pipe: round or flat, with a radius per point ------------------------------
+
+function pipeGeometry(n) {
+  const d = n.dims;
+  const pts = n.points;
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const steps = Math.min(3000, Math.max(64, pts.length * 10));
+  const frames = curve.computeFrenetFrames(steps, false);
+  const flat = d.profile;
+  // Size at each point: radius (round) or width (flat); points without a 4th value use the default
+  const base = flat ? flat[0] : d.radius;
+  const sizes = pts.map((p) => (p.length > 3 ? p[3] : base));
+  const sizeAt = (t) => {
+    const f = t * (pts.length - 1);
+    const i = Math.min(pts.length - 2, Math.floor(f));
+    return sizes[i] + (sizes[i + 1] - sizes[i]) * (f - i);
+  };
+  const facing = d.facing ? new THREE.Vector3(...d.facing).normalize() : null;
+  // Cross-section: list of [x, y] around the center, plus normals
+  let ring;
+  if (flat) {
+    ring = [];
+    const side = (ax, ay, bx, by, nx, ny) => { ring.push([ax, ay, nx, ny], [bx, by, nx, ny]); };
+    side(0.5, -0.5, 0.5, 0.5, 1, 0);
+    side(0.5, 0.5, -0.5, 0.5, 0, 1);
+    side(-0.5, 0.5, -0.5, -0.5, -1, 0);
+    side(-0.5, -0.5, 0.5, -0.5, 0, -1);
+  } else {
+    const seg = d.segments || 16;
+    ring = [];
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      ring.push([Math.cos(a) * 0.5, Math.sin(a) * 0.5, Math.cos(a), Math.sin(a)]);
+    }
+  }
+  const pos = [], nor = [], idx = [];
+  const P = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), T = new THREE.Vector3();
+  const centers = [], axes = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    curve.getPoint(t, P);
+    T.copy(frames.tangents[i]);
+    if (facing) {
+      N.copy(facing).addScaledVector(T, -facing.dot(T));
+      if (N.lengthSq() < 1e-8) N.copy(frames.normals[i]); else N.normalize();
+    } else N.copy(frames.normals[i]);
+    B.crossVectors(T, N).normalize();
+    const s = sizeAt(t);
+    // flat: width along B, thickness along N (the side that faces "facing")
+    const sx = flat ? s : s * 2, sy = flat ? flat[1] * (s / base) : s * 2;
+    centers.push([P.clone(), N.clone(), B.clone(), T.clone()]);
+    axes.push([sx, sy]);
+    for (const [x, y, nx, ny] of ring) {
+      pos.push(P.x + B.x * x * sx + N.x * y * sy, P.y + B.y * x * sx + N.y * y * sy, P.z + B.z * x * sx + N.z * y * sy);
+      const vx = B.x * nx + N.x * ny, vy = B.y * nx + N.y * ny, vz = B.z * nx + N.z * ny;
+      const l = Math.hypot(vx, vy, vz) || 1;
+      nor.push(vx / l, vy / l, vz / l);
+    }
+  }
+  const R = ring.length;
+  const step = flat ? 2 : 1;
+  for (let i = 0; i < steps; i++) {
+    for (let j = 0; j < R - 1; j += step) {
+      const a = i * R + j, b = a + 1, c = a + R, e = c + 1;
+      idx.push(a, c, b, b, c, e);
+    }
+  }
+  // Caps at both ends
+  for (const end of [0, steps]) {
+    const [C, , , Tn] = centers[end];
+    const dir = end === 0 ? -1 : 1;
+    const start = pos.length / 3;
+    pos.push(C.x, C.y, C.z);
+    nor.push(Tn.x * dir, Tn.y * dir, Tn.z * dir);
+    for (let j = 0; j < R; j++) {
+      const k = (end * R + j) * 3;
+      pos.push(pos[k], pos[k + 1], pos[k + 2]);
+      nor.push(Tn.x * dir, Tn.y * dir, Tn.z * dir);
+    }
+    for (let j = 0; j < R - 1; j++) {
+      if (dir > 0) idx.push(start, start + 1 + j, start + 2 + j);
+      else idx.push(start, start + 2 + j, start + 1 + j);
+    }
+    if (flat) {
+      if (dir > 0) idx.push(start, start + R, start + 1); else idx.push(start, start + 1, start + R);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// --- Loft: a skin over several cross-sections -----------------------------------
+
+function resampleLoop(points, count) {
+  // Counter-clockwise when seen from above, starting at the point most in +x
+  let pts = points.map((p) => [p[0], p[1]]);
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, z1] = pts[i], [x2, z2] = pts[(i + 1) % pts.length];
+    area += x1 * z2 - x2 * z1;
+  }
+  if (area > 0) pts.reverse();
+  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+  const cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  let best = 0, bestA = Infinity;
+  pts.forEach((p, i) => { const a = Math.abs(Math.atan2(p[1] - cz, p[0] - cx)); if (a < bestA) { bestA = a; best = i; } });
+  pts = [...pts.slice(best), ...pts.slice(0, best)];
+  const lens = [0];
+  for (let i = 1; i <= pts.length; i++) {
+    const [x1, z1] = pts[i - 1], [x2, z2] = pts[i % pts.length];
+    lens.push(lens[i - 1] + Math.hypot(x2 - x1, z2 - z1));
+  }
+  const total = lens[pts.length] || 1;
+  const out = [];
+  let k = 0;
+  for (let i = 0; i < count; i++) {
+    const want = (i / count) * total;
+    while (k < pts.length - 1 && lens[k + 1] < want) k++;
+    const t = (want - lens[k]) / ((lens[k + 1] - lens[k]) || 1);
+    const [x1, z1] = pts[k], [x2, z2] = pts[(k + 1) % pts.length];
+    out.push([x1 + (x2 - x1) * t, z1 + (z2 - z1) * t]);
+  }
+  return out;
+}
+
+function loftGeometry(n) {
+  const count = n.dims.segments || 48;
+  const rings = n.sections.map((s) => {
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(...s.position),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(s.rotation[0] * DEG, s.rotation[1] * DEG, s.rotation[2] * DEG)),
+      new THREE.Vector3(...s.scale));
+    return resampleLoop(s.points, count).map(([x, z]) => new THREE.Vector3(x, 0, z).applyMatrix4(m));
+  });
+  // Smooth in-between rings (Catmull-Rom through the sections)
+  const sub = rings.length > 2 ? 6 : 1;
+  const all = [];
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let s = 0; s < sub; s++) {
+      const t = s / sub;
+      const p0 = rings[Math.max(0, r - 1)], p1 = rings[r], p2 = rings[r + 1], p3 = rings[Math.min(rings.length - 1, r + 2)];
+      all.push(p1.map((_, i) => {
+        const v = new THREE.Vector3();
+        for (const ax of ['x', 'y', 'z']) {
+          const a = p0[i][ax], b = p1[i][ax], c = p2[i][ax], d = p3[i][ax];
+          v[ax] = 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+        }
+        return v;
+      }));
+    }
+  }
+  all.push(rings[rings.length - 1]);
+  const pos = [], idx = [];
+  for (const ring of all) for (const v of ring) pos.push(v.x, v.y, v.z);
+  for (let r = 0; r < all.length - 1; r++) {
+    for (let i = 0; i < count; i++) {
+      const a = r * count + i, b = r * count + ((i + 1) % count), c = a + count, d = b + count;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  if (n.dims.caps) {
+    for (const [ri, flip] of [[0, true], [all.length - 1, false]]) {
+      const ring = all[ri];
+      const c = ring.reduce((acc, v) => acc.add(v), new THREE.Vector3()).divideScalar(ring.length);
+      const ci = pos.length / 3;
+      pos.push(c.x, c.y, c.z);
+      for (let i = 0; i < count; i++) {
+        const a = ri * count + i, b = ri * count + ((i + 1) % count);
+        if (flip) idx.push(ci, b, a); else idx.push(ci, a, b);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  // Faces should point outwards: check the signed volume
+  let vol = 0;
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
+    vol += pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1])
+      - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c])
+      + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c]);
+  }
+  if (vol < 0) {
+    for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+    g.setIndex(idx);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// --- Smooth: shapes blended softly (distance field + surface nets) --------------
+
+function smoothGeometry(n) {
+  const G = Clay.geom;
+  const kids = n.children;
+  const field = (p) => {
+    let best = Infinity, color = null;
+    for (const c of kids) {
+      const d = G.sdfNode(c, p);
+      if (best === Infinity) { best = d; color = G.color(); continue; }
+      if (d < best) color = G.color();
+      best = G.sminK(best, d, n.k);
+    }
+    return [best, color];
+  };
+  // Bounds: build the parts once and measure them
+  const tmp = new THREE.Group();
+  kids.forEach((c) => tmp.add(buildNode(c, null)));
+  const box = new THREE.Box3().setFromObject(tmp);
+  disposeTree(tmp);
+  if (box.isEmpty()) return null;
+  box.expandByScalar(n.k + box.getSize(new THREE.Vector3()).length() * 0.02);
+  const size = box.getSize(new THREE.Vector3());
+  const cell = Math.max(size.x, size.y, size.z) / n.detail;
+  const nx = Math.min(220, Math.ceil(size.x / cell)), ny = Math.min(220, Math.ceil(size.y / cell)), nz = Math.min(220, Math.ceil(size.z / cell));
+  const o = box.min;
+  const vals = new Float32Array((nx + 1) * (ny + 1) * (nz + 1));
+  const vi = (i, j, k) => i + (nx + 1) * (j + (ny + 1) * k);
+  for (let k = 0; k <= nz; k++) {
+    for (let j = 0; j <= ny; j++) {
+      for (let i = 0; i <= nx; i++) vals[vi(i, j, k)] = field([o.x + i * cell, o.y + j * cell, o.z + k * cell])[0];
+    }
+  }
+  // One vertex per cell that the surface passes through
+  const cellIndex = new Int32Array(nx * ny * nz).fill(-1);
+  const ci = (i, j, k) => i + nx * (j + ny * k);
+  const pos = [];
+  const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const corner = new Float32Array(8);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        let inside = 0;
+        for (let c = 0; c < 8; c++) {
+          corner[c] = vals[vi(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))];
+          if (corner[c] < 0) inside++;
+        }
+        if (inside === 0 || inside === 8) continue;
+        let sx = 0, sy = 0, sz = 0, cnt = 0;
+        for (const [a, b] of EDGES) {
+          const va = corner[a], vb = corner[b];
+          if ((va < 0) === (vb < 0)) continue;
+          const t = va / (va - vb);
+          sx += (a & 1) + ((b & 1) - (a & 1)) * t;
+          sy += ((a >> 1) & 1) + (((b >> 1) & 1) - ((a >> 1) & 1)) * t;
+          sz += ((a >> 2) & 1) + (((b >> 2) & 1) - ((a >> 2) & 1)) * t;
+          cnt++;
+        }
+        cellIndex[ci(i, j, k)] = pos.length / 3;
+        pos.push(o.x + (i + sx / cnt) * cell, o.y + (j + sy / cnt) * cell, o.z + (k + sz / cnt) * cell);
+      }
+    }
+  }
+  // Faces: one quad for each grid edge where the inside/outside changes
+  const idx = [];
+  const quad = (a, b, c, d, flip) => {
+    if (a < 0 || b < 0 || c < 0 || d < 0) return;
+    if (flip) idx.push(a, d, c, a, c, b); else idx.push(a, b, c, a, c, d);
+  };
+  for (let k = 0; k <= nz; k++) {
+    for (let j = 0; j <= ny; j++) {
+      for (let i = 0; i <= nx; i++) {
+        const v0 = vals[vi(i, j, k)] < 0;
+        if (i < nx && j > 0 && k > 0 && j < ny && k < nz && v0 !== (vals[vi(i + 1, j, k)] < 0)) {
+          quad(cellIndex[ci(i, j - 1, k - 1)], cellIndex[ci(i, j, k - 1)], cellIndex[ci(i, j, k)], cellIndex[ci(i, j - 1, k)], !v0);
+        }
+        if (j < ny && i > 0 && k > 0 && i < nx && k < nz && v0 !== (vals[vi(i, j + 1, k)] < 0)) {
+          quad(cellIndex[ci(i - 1, j, k - 1)], cellIndex[ci(i - 1, j, k)], cellIndex[ci(i, j, k)], cellIndex[ci(i, j, k - 1)], !v0);
+        }
+        if (k < nz && i > 0 && j > 0 && i < nx && j < ny && v0 !== (vals[vi(i, j, k + 1)] < 0)) {
+          quad(cellIndex[ci(i - 1, j - 1, k)], cellIndex[ci(i, j - 1, k)], cellIndex[ci(i, j, k)], cellIndex[ci(i - 1, j, k)], !v0);
+        }
+      }
+    }
+  }
+  // Smooth normals from the field, colors from the closest part
+  const nor = new Float32Array(pos.length), col = new Float32Array(pos.length);
+  const e = cell * 0.5;
+  const tmpC = new THREE.Color();
+  for (let v = 0; v < pos.length; v += 3) {
+    const [x, y, z] = [pos[v], pos[v + 1], pos[v + 2]];
+    const gx = field([x + e, y, z])[0] - field([x - e, y, z])[0];
+    const gy = field([x, y + e, z])[0] - field([x, y - e, z])[0];
+    const gz = field([x, y, z + e])[0] - field([x, y, z - e])[0];
+    const l = Math.hypot(gx, gy, gz) || 1;
+    nor[v] = gx / l; nor[v + 1] = gy / l; nor[v + 2] = gz / l;
+    // Blend the colors of parts that are about equally close
+    let r = 0, g = 0, b = 0, wsum = 0;
+    for (const c of kids) {
+      const d = G.sdfNode(c, [x, y, z]);
+      const w = Math.exp(-Math.max(0, d) / Math.max(1e-4, n.k * 0.35 + cell));
+      try { tmpC.set(G.color()); } catch { tmpC.set('#cccccc'); }
+      r += tmpC.r * w; g += tmpC.g * w; b += tmpC.b * w; wsum += w;
+    }
+    col[v] = r / wsum; col[v + 1] = g / wsum; col[v + 2] = b / wsum;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
+const smoothCache = { now: new Map(), next: new Map() };
+
+function buildSmooth(n) {
+  const key = cacheKey(n);
+  let geo = smoothCache.now.get(key) || smoothCache.next.get(key);
+  if (!geo) geo = smoothGeometry(n) || new THREE.BufferGeometry();
+  smoothCache.next.set(key, geo);
+  let material;
+  if (n.override) material = makeMaterial(n.override.color, n.override.material, n.override.opacity, false);
+  else material = makeVertexColorMaterial(n.material, n.opacity);
+  const mesh = setupMesh(new THREE.Mesh(geo, material));
+  mesh.userData.cached = true;
+  mesh.name = 'smooth';
+  return mesh;
+}
+
+function makeVertexColorMaterial(kind, opacity) {
+  const key = ['vc', kind, opacity].join('|');
+  if (materialCache.has(key)) return materialCache.get(key);
+  const m = makeMaterial('#ffffff', kind, opacity, false).clone();
+  m.vertexColors = true;
+  if (kind === 'glow') m.emissive = new THREE.Color('#000000');
+  m.name = `${kind}-smooth`;
+  materialCache.set(key, m);
+  return m;
+}
+
+// --- Deform: bend, twist and taper along the y axis -----------------------------
+
+function subdivide(geo, maxLen, budget) {
+  let g = geo.index ? geo.toNonIndexed() : geo;
+  const names = Object.keys(g.attributes).filter((a) => a === 'position' || a === 'normal');
+  for (const a of Object.keys(g.attributes)) if (!names.includes(a)) g.deleteAttribute(a);
+  let data = names.map((a) => Array.from(g.attributes[a].array));
+  for (let round = 0; round < 8; round++) {
+    const P = data[0];
+    if (P.length / 9 > budget) break;
+    const out = names.map(() => []);
+    let split = false;
+    for (let t = 0; t < P.length; t += 9) {
+      const v = [0, 1, 2].map((i) => [P[t + i * 3], P[t + i * 3 + 1], P[t + i * 3 + 2]]);
+      const L = [0, 1, 2].map((i) => { const a = v[i], b = v[(i + 1) % 3]; return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); });
+      const e = L.indexOf(Math.max(...L));
+      if (L[e] <= maxLen || P.length / 9 + out[0].length / 9 > budget) {
+        names.forEach((_, ai) => out[ai].push(...data[ai].slice(t, t + 9)));
+        continue;
+      }
+      split = true;
+      const i0 = e, i1 = (e + 1) % 3, i2 = (e + 2) % 3;
+      names.forEach((_, ai) => {
+        const A = data[ai];
+        const get = (i) => [A[t + i * 3], A[t + i * 3 + 1], A[t + i * 3 + 2]];
+        const a = get(i0), b = get(i1), c = get(i2);
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+        out[ai].push(...a, ...m, ...c, ...m, ...b, ...c);
+      });
+    }
+    data = out;
+    if (!split) break;
+  }
+  const r = new THREE.BufferGeometry();
+  names.forEach((a, ai) => r.setAttribute(a, new THREE.Float32BufferAttribute(data[ai], 3)));
+  return r;
+}
+
+function buildDeform(n) {
+  const key = cacheKey(n);
+  let cached = smoothCache.now.get(key) || smoothCache.next.get(key);
+  if (!cached) {
+    const inner = new THREE.Group();
+    n.children.forEach((c) => inner.add(buildNode(c, null)));
+    inner.updateMatrixWorld(true);
+    const parts = meshesOf(inner).map((mesh) => ({ geo: bakedGeometry(mesh, mesh.matrixWorld), material: mesh.material }));
+    disposeTree(inner);
+    const box = new THREE.Box3();
+    parts.forEach((p) => { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); });
+    // Bend and twist around the middle of the parts (x/z), from the bottom (y) up
+    const y0 = box.min.y, h = Math.max(1e-6, box.max.y - box.min.y);
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+    const bendA = n.bend * DEG, twistA = n.twist * DEG;
+    const f = (x0, y, z0) => {
+      let x = x0 - cx, z = z0 - cz;
+      const t = Math.max(0, Math.min(1, (y - y0) / h));
+      const s = 1 + (n.taper - 1) * t;
+      x *= s; z *= s;
+      if (twistA) { const a = twistA * t, c = Math.cos(a), sn = Math.sin(a); [x, z] = [x * c - z * sn, x * sn + z * c]; }
+      if (bendA) {
+        const R = h / bendA, th = t * bendA;
+        return [cx + R - (R - x) * Math.cos(th), y0 + (R - x) * Math.sin(th), cz + z];
+      }
+      return [cx + x, y, cz + z];
+    };
+    const maxLen = Math.max(box.getSize(new THREE.Vector3()).length() / 40, 1e-3);
+    cached = parts.map(({ geo, material }) => {
+      const g = subdivide(geo, maxLen, 120000);
+      const P = g.attributes.position.array, N = g.attributes.normal ? g.attributes.normal.array : null;
+      const e = h * 1e-4;
+      for (let i = 0; i < P.length; i += 3) {
+        const [x, y, z] = [P[i], P[i + 1], P[i + 2]];
+        const q = f(x, y, z);
+        if (N) {
+          const jx = f(x + e, y, z).map((v, k) => (v - q[k]) / e);
+          const jy = f(x, y + e, z).map((v, k) => (v - q[k]) / e);
+          const jz = f(x, y, z + e).map((v, k) => (v - q[k]) / e);
+          const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+          const c1 = cr(jy, jz), c2 = cr(jz, jx), c3 = cr(jx, jy);
+          const nx = N[i], ny = N[i + 1], nz = N[i + 2];
+          const v = [c1[0] * nx + c2[0] * ny + c3[0] * nz, c1[1] * nx + c2[1] * ny + c3[1] * nz, c1[2] * nx + c2[2] * ny + c3[2] * nz];
+          const l = Math.hypot(...v) || 1;
+          N[i] = v[0] / l; N[i + 1] = v[1] / l; N[i + 2] = v[2] / l;
+        }
+        P[i] = q[0]; P[i + 1] = q[1]; P[i + 2] = q[2];
+      }
+      if (!N) g.computeVertexNormals();
+      return { geo: g, material };
+    });
+  }
+  smoothCache.next.set(key, cached);
+  const group = new THREE.Group();
+  for (const { geo, material } of cached) {
+    const mesh = setupMesh(new THREE.Mesh(geo, material));
+    mesh.userData.cached = true;
+    group.add(mesh);
+  }
+  group.name = 'deform';
+  return group;
+}
+
 // --- Putting it together -----------------------------------------------------
 
 // Every object gets a "path" (e.g. "2/0/3") so it can be found again
@@ -360,6 +798,10 @@ function buildNode(n, path) {
       axes.forEach((ax, bit) => { if (mask & (1 << bit)) s[ax] = -1; });
       obj.add(mirroredCopy(inner, ...s));
     }
+  } else if (n.type === 'smooth') {
+    obj = buildSmooth(n);
+  } else if (n.type === 'deform') {
+    obj = buildDeform(n);
   } else if (n.type === 'csg') {
     try {
       obj = buildCsg(n);
@@ -367,7 +809,8 @@ function buildNode(n, path) {
       throw new Clay.ClayError(`"${n.op}" didn't work: ${e.message}`, n.line);
     }
   } else {
-    obj = new THREE.Mesh(makeGeometry(n), makeMaterial(n.color, n.material, n.opacity, OPEN_SHAPES.has(n.shape)));
+    const open = OPEN_SHAPES.has(n.shape) || (n.shape === 'loft' && !n.dims.caps);
+    obj = new THREE.Mesh(makeGeometry(n), makeMaterial(n.color, n.material, n.opacity, open));
     obj.name = n.shape;
     setupMesh(obj, n.material !== 'glow' && n.opacity > 0.3);
   }
@@ -418,7 +861,10 @@ function visibleBox(obj) {
 }
 
 function fitView(target = modelRoot) {
-  const box = visibleBox(target);
+  fitBox(visibleBox(target));
+}
+
+function fitBox(box) {
   if (box.isEmpty()) return;
   const center = box.getCenter(new THREE.Vector3());
   const size = Math.max(0.5, box.getSize(new THREE.Vector3()).length());
@@ -548,6 +994,7 @@ function rebuild() {
   }
   const newRoot = new THREE.Group();
   csgCacheNext = new Map();
+  smoothCache.next = new Map();
   buildingMap = new Map();
   try {
     result.nodes.forEach((n, i) => newRoot.add(buildNode(n, String(i))));
@@ -559,6 +1006,11 @@ function rebuild() {
   // Free CSG results that are no longer needed
   for (const [k, v] of csgCache) if (!csgCacheNext.has(k)) v.geometry.dispose();
   csgCache = csgCacheNext;
+  for (const [k, v] of smoothCache.now) {
+    if (smoothCache.next.has(k)) continue;
+    if (Array.isArray(v)) v.forEach((p) => p.geo.dispose()); else v.dispose();
+  }
+  smoothCache.now = smoothCache.next;
 
   errorLine = null;
   lastError = null;
@@ -795,11 +1247,11 @@ function undoRedo(redo) {
 const SHAPE_NAMES = {
   cube: 'Cube', box: 'Box', sphere: 'Sphere', cylinder: 'Cylinder', cone: 'Cone', pyramid: 'Pyramid',
   torus: 'Torus', capsule: 'Capsule', plane: 'Plane', gem: 'Gem', text: 'Text', lathe: 'Lathe',
-  extrude: 'Extrude', pipe: 'Pipe',
+  extrude: 'Extrude', pipe: 'Pipe', loft: 'Loft',
 };
 const SHAPE_ICONS = {
   cube: '■', box: '▬', sphere: '●', cylinder: '▮', cone: '▲', pyramid: '◭', torus: '◎', capsule: '⬭',
-  plane: '▭', gem: '◆', text: 'T', lathe: '⚱', extrude: '★', pipe: '〰',
+  plane: '▭', gem: '◆', text: 'T', lathe: '⚱', extrude: '★', pipe: '〰', loft: '⌇',
 };
 const PROP_NAMES = {
   width: 'Width', height: 'Height', depth: 'Depth', radius: 'Radius', tube: 'Tube', top: 'Top radius',
@@ -808,6 +1260,14 @@ const PROP_NAMES = {
 const MATERIAL_NAMES = { normal: 'Normal', matte: 'Matte', shiny: 'Shiny', metal: 'Metal', glass: 'Glass', glow: 'Glow' };
 
 function nodeLabel(n) {
+  const [icon, text] = baseLabel(n);
+  if (n.joint) return ['⊙', 'Joint ' + n.joint];
+  return [icon, n.label ? `${n.label} (${text})` : text];
+}
+
+function baseLabel(n) {
+  if (n.type === 'smooth') return ['◍', 'Smooth'];
+  if (n.type === 'deform') return ['⌒', 'Deform'];
   if (n.type === 'group') {
     if (n.name === 'array') return ['⁂', 'Copies (array)'];
     if (/^Copy \d+$/.test(n.name || '')) return ['▫', n.name];
@@ -832,7 +1292,7 @@ const selNode = () => selObj()?.userData.node || null;
 // Why can't this object be edited directly? (null = it can)
 function editReason(n) {
   if (!n) return 'Nothing selected.';
-  if (n.type === 'csg' || n.type === 'mirror' || n.name === 'array' || /^Copy \d+$/.test(n.name || '')) {
+  if (n.type === 'csg' || n.type === 'mirror' || n.type === 'smooth' || n.type === 'deform' || n.name === 'array' || /^Copy \d+$/.test(n.name || '')) {
     return 'This block is edited in the code. Tip: put it in a group, then you can move the group.';
   }
   if ((lineUses.get(n.line) || 0) > 1) {
@@ -841,7 +1301,7 @@ function editReason(n) {
   return null;
 }
 
-const canEditProp = (n, prop) => !editReason(n) && Clay.lineProp.editable(codeLine(n.line), prop);
+const canEditProp = (n, prop) => !editReason(n) && !(prop === 'rotate' && n.posed) && Clay.lineProp.editable(codeLine(n.line), prop);
 
 function setProps(lineNo, changes) {
   let text = codeLine(lineNo);
@@ -1614,7 +2074,7 @@ function sceneInfo() {
       const o = objByPath.get(path);
       const box = o ? visibleBox(o) : null;
       out.push({
-        path, line: n.line, kind: nodeLabel(n)[1],
+        path, line: n.line, kind: nodeLabel(n)[1], ...(n.label ? { name: n.label } : {}),
         position: n.position, rotation: n.rotation, scale: n.scale,
         ...(n.color ? { color: n.color, material: n.material } : {}),
         ...(box && !box.isEmpty() ? { worldMin: box.min.toArray().map((v) => +fmt(v)), worldMax: box.max.toArray().map((v) => +fmt(v)) } : {}),
@@ -1649,11 +2109,38 @@ async function screenshots(p) {
   modelRoot.rotation.y = 0;
   setShading('material');
   const out = [];
+  // Zoom in on named parts (focus) or on a spot (center + radius)
+  let focusBox = null;
+  const hidden = [];
+  if (p.focus) {
+    const names = (Array.isArray(p.focus) ? p.focus : [p.focus]).map((x) => String(x).toLowerCase());
+    const found = [];
+    modelRoot.traverse((o) => {
+      const n = o.userData.node;
+      if (n && o.userData.path != null && (names.includes(String(n.label || '').toLowerCase()) || names.includes(o.userData.path))) found.push(o);
+    });
+    if (!found.length) {
+      const known = [];
+      modelRoot.traverse((o) => { const n = o.userData.node; if (n && n.label && o.userData.path != null) known.push(n.label); });
+      throw new Error(`No part named "${names.join('", "')}". Give it a name with  name "...". ${known.length ? 'Named parts: ' + [...new Set(known)].join(', ') : 'There are no named parts yet.'}`);
+    }
+    focusBox = new THREE.Box3();
+    found.forEach((o) => focusBox.union(visibleBox(o)));
+    if (p.isolate) {
+      const keep = new Set();
+      found.forEach((o) => { o.traverse((c) => keep.add(c)); for (let a = o; a; a = a.parent) keep.add(a); });
+      modelRoot.traverse((o) => { if (o.isMesh && !keep.has(o) && o.visible) { o.visible = false; hidden.push(o); } });
+    }
+  } else if (Array.isArray(p.center) && p.center.length === 3) {
+    const r = Math.max(0.001, Number(p.radius) || 1);
+    focusBox = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...p.center.map(Number)), new THREE.Vector3(r * 2, r * 2, r * 2));
+  }
+  if (focusBox && p.margin != null) focusBox.expandByScalar(Number(p.margin) || 0);
   try {
     for (const v of views) {
       if (v !== 'current') {
         setView(VIEWS[v] ? v : 'iso');
-        fitView();
+        if (focusBox) fitBox(focusBox); else fitView();
       }
       camera.updateMatrixWorld();
       renderer.clear();
@@ -1672,6 +2159,7 @@ async function screenshots(p) {
     helper.visible = hv;
     if (selectionBox) selectionBox.visible = true;
     modelRoot.rotation.y = saved.spin;
+    hidden.forEach((o) => { o.visible = true; });
     setShading(saved.shading);
     document.querySelectorAll('#view-seg button').forEach((b) => b.classList.remove('on'));
   }

@@ -156,16 +156,23 @@ const TOOLS = [
   },
   {
     name: 'screenshot',
-    description: 'Renders the current model and returns images so you can check how it looks. Views: iso (3/4 view, default), front, back, left, right, top, or current (the user\'s camera). Pass several views to see the model from all sides.',
+    description: 'Renders the current model and returns images so you can check how it looks. Views: iso (3/4 view, default), front, back, left, right, top, or current (the user\'s camera). Pass several views to see the model from all sides. To check small details (a face, a hand, a logo), zoom in with focus (names given with  name "..."  in the code) or with center + radius.',
     inputSchema: {
       type: 'object',
       properties: {
         views: { type: 'array', items: { type: 'string', enum: VIEW_NAMES }, description: 'Views to render (max 6). Default ["iso"].' },
         size: { type: 'number', description: 'Image width in pixels (200-1600). Default 900.' },
+        focus: { description: 'Zoom in on named parts: a name (from  name "head"  in the code) or a list of names.', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+        isolate: { type: 'boolean', description: 'With focus: hide all other parts.' },
+        center: { type: 'array', items: { type: 'number' }, description: 'Zoom in on this world point [x, y, z] (instead of focus).' },
+        radius: { type: 'number', description: 'With center: how much space around the point to show. Default 1.' },
+        margin: { type: 'number', description: 'Extra space around focus/center, in model units.' },
       },
     },
     run: async (a) => {
-      const r = await call('screenshot', { views: a.views, size: a.size });
+      const r = await call('screenshot', {
+        views: a.views, size: a.size, focus: a.focus, isolate: a.isolate, center: a.center, radius: a.radius, margin: a.margin,
+      });
       const content = [{ type: 'text', text: statusText(r) }];
       for (const img of r.images) {
         content.push({ type: 'text', text: `View: ${img.view}` });
@@ -234,6 +241,8 @@ const INSTRUCTIONS = [
   'Workflow: 1) call language_reference once; 2) write the model with set_code; 3) if it reports an error, fix it with edit_code;',
   '4) look at the result with screenshot (try several views) and improve proportions, colors and details; 5) export_model when the user wants a file.',
   'The Y axis points up; the ground is at y = 0. Prefer define/group/array/repeat to keep code short. Write comments in the user\'s language.',
+  'For figures and organic shapes: blend parts with smooth, build limbs inside joint blocks and set poses with pose, place details with on "part" (+ aim out),',
+  'use loft for clothing and pipe profile for straps. Give important parts a name and check details with screenshot focus.',
 ].join(' ');
 
 // ---------------------------------------------------------------------------

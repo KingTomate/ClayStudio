@@ -26,12 +26,15 @@
 
   // Simple shapes (one line)
   const SHAPES = ['cube', 'box', 'sphere', 'cylinder', 'cone', 'pyramid', 'torus', 'capsule', 'plane', 'gem', 'text'];
+  // Lines that start with one of these open a "deform" block
+  const DEFORM_WORDS = ['bend', 'twist', 'taper'];
   // Shapes from points (block with "point" lines)
   const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3 };
   // Combining shapes (boolean)
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
-  const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
-  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point', 'fn'];
+  const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'deform', 'loft', 'section',
+    ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
+  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point', 'fn', 'pose', 'ellipse', 'rect'];
   const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
   // Property -> [min, max] values
@@ -40,15 +43,22 @@
     radius: [1, 1], height: [1, 1], width: [1, 1], depth: [1, 1],
     tube: [1, 1], top: [1, 1], segments: [1, 1], round: [1, 1],
     color: [1, 3], material: [1, 1], opacity: [1, 1],
+    name: [1, 1], align: [1, 1], aim: [1, 3], on: [1, 1], offset: [1, 1],
+    profile: [2, 2], facing: [1, 3], detail: [1, 1], caps: [1, 1],
+    bend: [1, 1], twist: [1, 1], taper: [1, 1],
   };
+  // Properties whose value is a word or text, not a number
+  const WORD_PROPS = ['name', 'align', 'on'];
 
-  const COMMON_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'size'];
-  const GROUP_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity'];
+  const PLACE_PROPS = ['name', 'aim', 'on', 'offset'];
+  const COMMON_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'size', ...PLACE_PROPS];
+  const GROUP_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', ...PLACE_PROPS];
   const SHAPE_PROPS = {
-    text: ['depth', 'round'],
+    text: ['depth', 'round', 'align'],
     lathe: ['segments'],
     extrude: ['depth', 'round'],
-    pipe: ['radius', 'segments'],
+    pipe: ['radius', 'segments', 'profile', 'facing'],
+    loft: ['segments', 'caps'],
     cube: ['width', 'height', 'depth', 'round'],
     box: ['width', 'height', 'depth', 'round'],
     sphere: ['radius', 'segments'],
@@ -75,6 +85,7 @@
     lathe: { segments: 48 },
     extrude: { depth: 0.5 },
     pipe: { radius: 0.1 },
+    loft: { segments: 48, caps: 1 },
   };
 
   const MATERIALS = ['normal', 'matte', 'shiny', 'metal', 'glass', 'glow'];
@@ -95,6 +106,10 @@
     vereine: 'union', plus: 'union', abziehen: 'subtract', minus: 'subtract', schneide: 'intersect',
     schnitt: 'intersect', spiegle: 'mirror', spiegel: 'mirror', spiegeln: 'mirror',
     reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step',
+    gelenk: 'joint', weich: 'smooth', verformen: 'deform', verforme: 'deform', biege: 'bend', biegen: 'bend',
+    verdrehe: 'twist', verdrehen: 'twist', verjüngen: 'taper', verjuengen: 'taper', spitz: 'taper',
+    querschnitt: 'section', rechteck: 'rect', ausrichtung: 'align', ziel: 'aim', richtung: 'aim',
+    auf: 'on', abstand: 'offset', flach: 'profile', zeigt: 'facing', detail: 'detail', deckel: 'caps',
   };
 
   const MATERIAL_ALIASES = {
@@ -128,7 +143,8 @@
   const ALL_KEYWORDS = new Set([...SHAPES, ...BLOCK_WORDS, ...STATEMENT_WORDS, ...HELPER_WORDS]);
   const isReserved = (name) => ALL_KEYWORDS.has(kw(name));
   const isIdent = (s) => /^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/.test(s);
-  const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', 'array', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
+  const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', 'array', 'joint', 'smooth', 'deform', 'loft', 'section',
+    ...DEFORM_WORDS, ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
 
   // ---------------------------------------------------------------------------
   // Helpers for good error messages
@@ -290,7 +306,22 @@
     rgb: (r, g, b) => `rgb(${clamp255(r)}, ${clamp255(g)}, ${clamp255(b)})`,
     hsl: (h, s = 80, l = 60) =>
       `hsl(${(((num(h) % 360) + 360) % 360).toFixed(2)}, ${Math.max(0, Math.min(100, num(s)))}%, ${Math.max(0, Math.min(100, num(l)))}%)`,
+
+    // Vectors
+    vec: (...v) => { if (v.length < 2 || v.length > 4) throw new ClayError('vec needs 2 to 4 numbers, e.g. vec(1, 2, 3).'); return v.map(num); },
+    length: (v) => Math.sqrt(vec3(v, 'length').reduce((t, x) => t + x * x, 0)),
+    normalize: (v) => { const w = vec3(v, 'normalize'); const l = Math.hypot(...w); if (!l) throw new ClayError('normalize: the vector has length 0.'); return w.map((x) => x / l); },
+    dot: (a, b) => { const x = vec3(a, 'dot'), y = vec3(b, 'dot'); return x.reduce((t, v, i) => t + v * y[i], 0); },
+    cross: (a, b) => { const [x1, y1, z1] = vec3(a, 'cross'), [x2, y2, z2] = vec3(b, 'cross'); return [y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2]; },
+    // Surfaces of named parts
+    surface: (name, dir) => surfaceQuery(name, dir, false),
+    surface_normal: (name, dir) => surfaceQuery(name, dir, true),
+    oberfläche: (name, dir) => surfaceQuery(name, dir, false),
   };
+  function vec3(v, fname) {
+    if (!Array.isArray(v) || v.length !== 3) throw new ClayError(`${fname} needs a vector with 3 numbers, e.g. vec(0, 1, 0).`);
+    return v.map(num);
+  }
   const CONSTANTS = { pi: Math.PI, true: true, false: false, wahr: true, falsch: false };
 
   function num(v) {
@@ -299,6 +330,20 @@
     if (typeof v !== 'number') throw new ClayError(`A number is needed here, not "${v}".`);
     if (!isFinite(v)) throw new ClayError('The result is not a valid number (divided by 0?).');
     return v;
+  }
+
+  // Math that also works on vectors (lists of numbers), value by value:
+  //   vec(1, 2, 3) + vec(0, 1, 0)  ->  [1, 3, 3]      vec(1, 2, 3) * 2  ->  [2, 4, 6]
+  function arith(x, y, f) {
+    const ax = Array.isArray(x), ay = Array.isArray(y);
+    if (!ax && !ay) return f(num(x), num(y));
+    if (ax && ay && x.length !== y.length) {
+      throw new ClayError(`These two vectors have a different number of values (${x.length} and ${y.length}).`);
+    }
+    const n = ax ? x.length : y.length;
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(f(num(ax ? x[i] : x), num(ay ? y[i] : y)));
+    return out;
   }
 
   function tokenize(src) {
@@ -379,8 +424,8 @@
         const op = toks[p++].v;
         const l = a, r = parseMul();
         a = op === '+'
-          ? (e) => { const x = l(e), y = r(e); return typeof x === 'string' || typeof y === 'string' ? String(x) + String(y) : num(x) + num(y); }
-          : (e) => num(l(e)) - num(r(e));
+          ? (e) => { const x = l(e), y = r(e); return typeof x === 'string' || typeof y === 'string' ? String(x) + String(y) : arith(x, y, (u, v) => u + v); }
+          : (e) => arith(l(e), r(e), (u, v) => u - v);
       }
       return a;
     }
@@ -389,14 +434,14 @@
       while (isOp(peek(), '*', '/', '%')) {
         const op = toks[p++].v;
         const l = a, r = parseUnary();
-        if (op === '*') a = (e) => num(l(e)) * num(r(e));
-        else if (op === '/') a = (e) => { const d = num(r(e)); if (d === 0) throw new ClayError('You can\'t divide by 0.'); return num(l(e)) / d; };
-        else a = (e) => num(l(e)) % num(r(e));
+        if (op === '*') a = (e) => arith(l(e), r(e), (u, v) => u * v);
+        else if (op === '/') a = (e) => arith(l(e), r(e), (u, v) => { if (v === 0) throw new ClayError('You can\'t divide by 0.'); return u / v; });
+        else a = (e) => arith(l(e), r(e), (u, v) => u % v);
       }
       return a;
     }
     function parseUnary() {
-      if (isOp(peek(), '-')) { p++; const a = parseUnary(); return (e) => -num(a(e)); }
+      if (isOp(peek(), '-')) { p++; const a = parseUnary(); return (e) => arith(a(e), -1, (u, v) => u * v); }
       if (isOp(peek(), '+')) { p++; return parseUnary(); }
       return parsePow();
     }
@@ -645,6 +690,49 @@
           continue;
         }
 
+        if (k === 'joint') {
+          // joint elbow at 0 -0.3 0   ...   end   (a group that turns around "at")
+          if (words.length < 2 || kw(words[1]) in PROPS) throw new ClayError('A joint needs a name:  joint elbow at 0 1.2 0   ...   end', line);
+          const blk = parseBlock(['end'], line, 'joint');
+          body.push({ k: 'joint', nameWord: words[1], words: words.slice(2), body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'pose') {
+          // pose elbow rotate -80 0 0
+          if (words.length < 3) throw new ClayError('This is how pose works:  pose elbow rotate -80 0 0', line);
+          body.push({ k: 'pose', nameWord: words[1], words: words.slice(2), line });
+          continue;
+        }
+
+        if (k === 'smooth') {
+          // smooth 0.1   ...   end   (blends shapes softly into each other)
+          let w = words.slice(1);
+          let amount = null;
+          if (w.length && !(kw(w[0]) in PROPS)) { amount = w[0]; w = w.slice(1); }
+          const blk = parseBlock(['end'], line, 'smooth');
+          body.push({ k: 'smooth', amount, words: w, body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'deform' || DEFORM_WORDS.includes(k)) {
+          // deform bend 30 twist 45 taper 0.5   ...   end    (or just:  bend 30 ... end)
+          const blk = parseBlock(['end'], line, words[0]);
+          body.push({ k: 'deform', words: k === 'deform' ? words.slice(1) : words, body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'loft' || k === 'section') {
+          const blk = parseBlock(['end'], line, words[0]);
+          body.push({ k, words: words.slice(1), body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'ellipse' || k === 'rect') {
+          body.push({ k: 'outline', shape: k, words: words.slice(1), line });
+          continue;
+        }
+
         if (k === 'group') {
           const blk = parseBlock(['end'], line, 'group');
           body.push({ k: 'group', words: words.slice(1), body: blk.body, line });
@@ -771,8 +859,376 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Geometry: matrices, rotations and distance fields.
+  // Used for "on" (placing on surfaces), "aim", surface() and by the
+  // editor for "smooth" blocks. Works without three.js.
+  // ---------------------------------------------------------------------------
+
+  // 4x4 matrices: 16 numbers, column by column (like three.js)
+  const Mat = {
+    identity: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    mul(a, b) {
+      const o = new Array(16);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+          o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+        }
+      }
+      return o;
+    },
+    // Rotation matrix (3x3, row by row) for Euler angles in degrees, order XYZ like three.js
+    rot3(r) {
+      const a = Math.cos(r[0] * DEG), b = Math.sin(r[0] * DEG);
+      const c = Math.cos(r[1] * DEG), d = Math.sin(r[1] * DEG);
+      const e = Math.cos(r[2] * DEG), f = Math.sin(r[2] * DEG);
+      const ae = a * e, af = a * f, be = b * e, bf = b * f;
+      return [
+        [c * e, -c * f, d],
+        [af + be * d, ae - bf * d, -b * c],
+        [bf - ae * d, be + af * d, a * c],
+      ];
+    },
+    compose(pos, rotDeg, scale) {
+      const R = Mat.rot3(rotDeg);
+      const m = Mat.identity();
+      for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[c * 4 + r] = R[r][c] * scale[c];
+      m[12] = pos[0]; m[13] = pos[1]; m[14] = pos[2];
+      return m;
+    },
+    invert(m) {
+      const [n11, n21, n31, n41, n12, n22, n32, n42, n13, n23, n33, n43, n14, n24, n34, n44] = m;
+      const t11 = n23 * n34 * n42 - n24 * n33 * n42 + n24 * n32 * n43 - n22 * n34 * n43 - n23 * n32 * n44 + n22 * n33 * n44;
+      const t12 = n14 * n33 * n42 - n13 * n34 * n42 - n14 * n32 * n43 + n12 * n34 * n43 + n13 * n32 * n44 - n12 * n33 * n44;
+      const t13 = n13 * n24 * n42 - n14 * n23 * n42 + n14 * n22 * n43 - n12 * n24 * n43 - n13 * n22 * n44 + n12 * n23 * n44;
+      const t14 = n14 * n23 * n32 - n13 * n24 * n32 - n14 * n22 * n33 + n12 * n24 * n33 + n13 * n22 * n34 - n12 * n23 * n34;
+      const det = n11 * t11 + n21 * t12 + n31 * t13 + n41 * t14;
+      if (det === 0) return Mat.identity();
+      const i = 1 / det;
+      return [
+        t11 * i,
+        (n24 * n33 * n41 - n23 * n34 * n41 - n24 * n31 * n43 + n21 * n34 * n43 + n23 * n31 * n44 - n21 * n33 * n44) * i,
+        (n22 * n34 * n41 - n24 * n32 * n41 + n24 * n31 * n42 - n21 * n34 * n42 - n22 * n31 * n44 + n21 * n32 * n44) * i,
+        (n23 * n32 * n41 - n22 * n33 * n41 - n23 * n31 * n42 + n21 * n33 * n42 + n22 * n31 * n43 - n21 * n32 * n43) * i,
+        t12 * i,
+        (n13 * n34 * n41 - n14 * n33 * n41 + n14 * n31 * n43 - n11 * n34 * n43 - n13 * n31 * n44 + n11 * n33 * n44) * i,
+        (n14 * n32 * n41 - n12 * n34 * n41 - n14 * n31 * n42 + n11 * n34 * n42 + n12 * n31 * n44 - n11 * n32 * n44) * i,
+        (n12 * n33 * n41 - n13 * n32 * n41 + n13 * n31 * n42 - n11 * n33 * n42 - n12 * n31 * n43 + n11 * n32 * n43) * i,
+        t13 * i,
+        (n14 * n23 * n41 - n13 * n24 * n41 - n14 * n21 * n43 + n11 * n24 * n43 + n13 * n21 * n44 - n11 * n23 * n44) * i,
+        (n12 * n24 * n41 - n14 * n22 * n41 + n14 * n21 * n42 - n11 * n24 * n42 - n12 * n21 * n44 + n11 * n22 * n44) * i,
+        (n13 * n22 * n41 - n12 * n23 * n41 - n13 * n21 * n42 + n11 * n23 * n42 + n12 * n21 * n43 - n11 * n22 * n43) * i,
+        t14 * i,
+        (n13 * n24 * n31 - n14 * n23 * n31 + n14 * n21 * n33 - n11 * n24 * n33 - n13 * n21 * n34 + n11 * n23 * n34) * i,
+        (n14 * n22 * n31 - n12 * n24 * n31 - n14 * n21 * n32 + n11 * n24 * n32 + n12 * n21 * n34 - n11 * n22 * n34) * i,
+        (n12 * n23 * n31 - n13 * n22 * n31 + n13 * n21 * n32 - n11 * n23 * n32 - n12 * n21 * n33 + n11 * n22 * n33) * i,
+      ];
+    },
+    point: (m, p) => [
+      m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+      m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+      m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+    ],
+    dir: (m, v) => [
+      m[0] * v[0] + m[4] * v[1] + m[8] * v[2],
+      m[1] * v[0] + m[5] * v[1] + m[9] * v[2],
+      m[2] * v[0] + m[6] * v[1] + m[10] * v[2],
+    ],
+    // For normals: world -> local direction (transpose of the 3x3 part)
+    dirT: (m, v) => [
+      m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+      m[4] * v[0] + m[5] * v[1] + m[6] * v[2],
+      m[8] * v[0] + m[9] * v[1] + m[10] * v[2],
+    ],
+  };
+
+  const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return l > 1e-12 ? [v[0] / l, v[1] / l, v[2] / l] : null; };
+
+  // Euler angles (degrees, XYZ) from a 3x3 rotation matrix (rows)
+  function eulerFrom(R) {
+    const m13 = Math.max(-1, Math.min(1, R[0][2]));
+    const y = Math.asin(m13);
+    let x, z;
+    if (Math.abs(m13) < 0.9999999) { x = Math.atan2(-R[1][2], R[2][2]); z = Math.atan2(-R[0][1], R[0][0]); } else { x = Math.atan2(R[2][1], R[1][1]); z = 0; }
+    const clean = (v) => { const d = Math.round((v / DEG) * 1e6) / 1e6; return Object.is(d, -0) ? 0 : d; };
+    return [clean(x), clean(y), clean(z)];
+  }
+  const mul3 = (A, B) => A.map((row) => [0, 1, 2].map((c) => row[0] * B[0][c] + row[1] * B[1][c] + row[2] * B[2][c]));
+
+  // Turns the local up axis (y) towards dir, then applies the own rotation
+  function aimRotation(dir, rotation) {
+    const d = unit(dir);
+    if (!d) throw new ClayError('"aim" needs a direction that is not 0 0 0.');
+    const c = d[1];
+    let A;
+    if (c < -0.9999999) A = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
+    else {
+      const [vx, vy, vz] = [d[2], 0, -d[0]];
+      const K = [[0, -vz, vy], [vz, 0, -vx], [-vy, vx, 0]];
+      const K2 = mul3(K, K);
+      const f = 1 / (1 + c);
+      A = [0, 1, 2].map((r) => [0, 1, 2].map((q) => (r === q ? 1 : 0) + K[r][q] + K2[r][q] * f));
+    }
+    return eulerFrom(mul3(A, Mat.rot3(rotation)));
+  }
+  function combineRotation(base, extra) {
+    return eulerFrom(mul3(Mat.rot3(base), Mat.rot3(extra)));
+  }
+
+  // --- Distance fields: how far is a point from the surface? (< 0 = inside) ---
+
+  const len2 = (x, y) => Math.sqrt(x * x + y * y);
+  function sdBox(x, y, z, hx, hy, hz, r) {
+    const qx = Math.abs(x) - hx + r, qy = Math.abs(y) - hy + r, qz = Math.abs(z) - hz + r;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
+  }
+  // Cone stump around y: half height h, radius r1 at the bottom, r2 at the top
+  function sdCone(x, y, z, h, r1, r2) {
+    const qx = len2(x, z), qy = y;
+    const k2x = r2 - r1, k2y = 2 * h;
+    const cax = qx - Math.min(qx, qy < 0 ? r1 : r2), cay = Math.abs(qy) - h;
+    const t = Math.max(0, Math.min(1, ((r2 - qx) * k2x + (h - qy) * k2y) / (k2x * k2x + k2y * k2y)));
+    const cbx = qx - r2 + k2x * t, cby = qy - h + k2y * t;
+    const s = cbx < 0 && cay < 0 ? -1 : 1;
+    return s * Math.sqrt(Math.min(cax * cax + cay * cay, cbx * cbx + cby * cby));
+  }
+  // Signed distance to a closed 2D outline
+  function sdPoly(px, py, pts) {
+    let d = Infinity, s = 1;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[j];
+      const ex = bx - ax, ey = by - ay, wx = px - ax, wy = py - ay;
+      const t = Math.max(0, Math.min(1, (wx * ex + wy * ey) / (ex * ex + ey * ey || 1)));
+      const dx = wx - ex * t, dy = wy - ey * t;
+      d = Math.min(d, dx * dx + dy * dy);
+      const c1 = py >= ay, c2 = py < by, c3 = ex * wy > ey * wx;
+      if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) s = -s;
+    }
+    return s * Math.sqrt(d);
+  }
+  function sdSegment(p, a, b, ra, rb) {
+    const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
+    const wx = p[0] - a[0], wy = p[1] - a[1], wz = p[2] - a[2];
+    const t = Math.max(0, Math.min(1, (wx * ex + wy * ey + wz * ez) / (ex * ex + ey * ey + ez * ez || 1)));
+    return Math.hypot(wx - ex * t, wy - ey * t, wz - ez * t) - (ra + (rb - ra) * t);
+  }
+
+  function sdShape(n, p) {
+    const d = n.dims;
+    const [x, y, z] = p;
+    switch (n.shape) {
+      case 'cube': case 'box': return sdBox(x, y, z, d.width / 2, d.height / 2, d.depth / 2, d.round || 0);
+      case 'sphere': return Math.hypot(x, y, z) - d.radius;
+      case 'gem': return Math.hypot(x, y, z) - d.radius * 0.8;
+      case 'cylinder': return sdCone(x, y, z, d.height / 2, d.radius, d.top ?? d.radius);
+      case 'cone': return sdCone(x, y, z, d.height / 2, d.radius, 0);
+      case 'pyramid': return sdCone(x, y, z, d.height / 2, d.width * 0.6, 0);
+      case 'torus': return len2(len2(x, z) - d.radius, y) - d.tube;
+      case 'capsule': {
+        const a = Math.max(0, d.height / 2 - d.radius);
+        return Math.hypot(x, y - Math.max(-a, Math.min(a, y)), z) - d.radius;
+      }
+      case 'plane': return sdBox(x, y, z, d.width / 2, 0.001, d.depth / 2, 0);
+      case 'text': return sdBox(x, y, z, (d.size * 0.62 * (n.text || 'x').length) / 2, d.size / 2, d.depth / 2, 0);
+      case 'lathe': return sdPoly(len2(x, z), y, n.points);
+      case 'extrude': {
+        const a = sdPoly(x, y, n.points), b = Math.abs(z) - d.depth / 2;
+        return Math.min(Math.max(a, b), 0) + len2(Math.max(a, 0), Math.max(b, 0));
+      }
+      case 'pipe': {
+        let best = Infinity;
+        const r = (q) => (q.length > 3 && !n.dims.profile ? q[3] : d.radius);
+        for (let i = 1; i < n.points.length; i++) best = Math.min(best, sdSegment(p, n.points[i - 1], n.points[i], r(n.points[i - 1]), r(n.points[i])));
+        return best;
+      }
+      case 'loft': {
+        let best = Infinity;
+        const c = n.sections.map((sec) => sec.center);
+        const r = n.sections.map((sec) => sec.radius);
+        for (let i = 1; i < c.length; i++) best = Math.min(best, sdSegment(p, c[i - 1], c[i], r[i - 1], r[i]));
+        return best;
+      }
+    }
+    return Math.hypot(x, y, z) - 0.5;
+  }
+
+  const sminK = (a, b, k) => {
+    if (k <= 0) return Math.min(a, b);
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.min(a, b) - h * h * k * 0.25;
+  };
+
+  const invCache = new WeakMap();
+  function nodeInverse(n) {
+    let m = invCache.get(n);
+    if (!m) { m = Mat.invert(Mat.compose(n.position, n.rotation, n.scale)); invCache.set(n, m); }
+    return m;
+  }
+
+  // The color of the closest part, set by sdfNode
+  let fieldColor = null;
+
+  // Distance from p (in the parent's coordinates of n) to the surface of n
+  function sdfNode(n, p) {
+    const q = Mat.point(nodeInverse(n), p);
+    const sc = Math.min(Math.abs(n.scale[0]), Math.abs(n.scale[1]), Math.abs(n.scale[2])) || 1e-4;
+    return sdfInner(n, q) * sc;
+  }
+  function sdfChildren(list, q, k) {
+    let best = Infinity, color = null;
+    for (const c of list) {
+      const d = sdfNode(c, q);
+      if (k > 0 && best < Infinity) {
+        if (d < best) color = fieldColor;
+        best = sminK(best, d, k);
+      } else if (d < best) { best = d; color = fieldColor; }
+    }
+    fieldColor = color;
+    return best;
+  }
+  function sdfInner(n, q) {
+    switch (n.type) {
+      case 'shape':
+        fieldColor = n.color;
+        return sdShape(n, q);
+      case 'smooth':
+        return sdfChildren(n.children, q, n.k);
+      case 'mirror': {
+        let best = sdfChildren(n.children, q, 0), color = fieldColor;
+        const axes = [0, 1, 2].filter((i) => n.axes[i]);
+        for (let mask = 1; mask < 1 << axes.length; mask++) {
+          const m = q.slice();
+          axes.forEach((ax, bit) => { if (mask & (1 << bit)) m[ax] = -m[ax]; });
+          const d = sdfChildren(n.children, m, 0);
+          if (d < best) { best = d; color = fieldColor; }
+        }
+        fieldColor = color;
+        return best;
+      }
+      case 'csg': {
+        if (n.op === 'union') return sdfChildren(n.children, q, 0);
+        let a = sdfNode(n.children[0], q);
+        const color = fieldColor;
+        for (const c of n.children.slice(1)) {
+          const d = sdfNode(c, q);
+          a = n.op === 'subtract' ? Math.max(a, -d) : Math.max(a, d);
+        }
+        fieldColor = n.override ? n.override.color : color;
+        return a;
+      }
+      default:
+        return sdfChildren(n.children || [], q, 0);
+    }
+  }
+
+  // --- Named parts and surfaces ------------------------------------------------
+
+  function findNamed(name) {
+    const key = String(name).toLowerCase();
+    const list = state.named.get(key);
+    if (!list || !list.length) {
+      const known = [...state.named.keys()];
+      throw new ClayError(`There is no part named "${name}" yet. Give a part a name with  name "${name}"  – it must come before this line.${suggest(key, known)}`);
+    }
+    return list[list.length - 1];
+  }
+
+  // Distance and normal in world coordinates for a registered part
+  function worldField(entry) {
+    const inv = entry.parentInv || (entry.parentInv = Mat.invert(entry.parentMat));
+    const sc = Math.cbrt(Math.abs(
+      entry.parentMat[0] * (entry.parentMat[5] * entry.parentMat[10] - entry.parentMat[9] * entry.parentMat[6])
+      - entry.parentMat[4] * (entry.parentMat[1] * entry.parentMat[10] - entry.parentMat[9] * entry.parentMat[2])
+      + entry.parentMat[8] * (entry.parentMat[1] * entry.parentMat[6] - entry.parentMat[5] * entry.parentMat[2]))) || 1;
+    const f = (w) => sdfNode(entry.node, Mat.point(inv, w)) * sc;
+    const normal = (w, e) => unit([
+      f([w[0] + e, w[1], w[2]]) - f([w[0] - e, w[1], w[2]]),
+      f([w[0], w[1] + e, w[2]]) - f([w[0], w[1] - e, w[2]]),
+      f([w[0], w[1], w[2] + e]) - f([w[0], w[1], w[2] - e]),
+    ]) || [0, 1, 0];
+    return { f, normal };
+  }
+
+  // Moves a point (world) onto the closest surface point of a part
+  function projectOnto(entry, w) {
+    const { f, normal } = worldField(entry);
+    let p = w.slice();
+    const e = 1e-4 * (1 + Math.hypot(...p));
+    for (let i = 0; i < 24; i++) {
+      const d = f(p);
+      if (Math.abs(d) < 1e-6) break;
+      const nrm = normal(p, e);
+      p = [p[0] - nrm[0] * d, p[1] - nrm[1] * d, p[2] - nrm[2] * d];
+    }
+    return { point: p, normal: normal(p, e) };
+  }
+
+  // World center of a part (center of its own coordinate system)
+  function partCenter(entry) {
+    return Mat.point(entry.parentMat, entry.node.position);
+  }
+
+  // surface("head", vec(0, 0, 1)): point on the surface of "head" in that direction
+  function surfaceQuery(name, dir, wantNormal) {
+    const entry = findNamed(name);
+    const frame = state.mat || Mat.identity();
+    const dWorld = unit(Mat.dir(frame, vec3(dir, wantNormal ? 'surface_normal' : 'surface')));
+    if (!dWorld) throw new ClayError('The direction for surface() must not be 0 0 0.');
+    const { f } = worldField(entry);
+    const c = partCenter(entry);
+    // March from far outside towards the center along the direction
+    let t = 0;
+    let far = 1;
+    while (f([c[0] + dWorld[0] * far, c[1] + dWorld[1] * far, c[2] + dWorld[2] * far]) < 0 && far < 1e5) far *= 2;
+    t = far;
+    for (let i = 0; i < 200; i++) {
+      const p = [c[0] + dWorld[0] * t, c[1] + dWorld[1] * t, c[2] + dWorld[2] * t];
+      const d = f(p);
+      if (Math.abs(d) < 1e-6 * (1 + far)) break;
+      t -= d;
+      if (t < 0) { t = 0; break; }
+    }
+    const hit = projectOnto(entry, [c[0] + dWorld[0] * t, c[1] + dWorld[1] * t, c[2] + dWorld[2] * t]);
+    const inv = Mat.invert(frame);
+    if (wantNormal) return unit(Mat.dirT(frame, hit.normal)).map((v) => Math.round(v * 1e6) / 1e6);
+    return Mat.point(inv, hit.point).map((v) => Math.round(v * 1e6) / 1e6);
+  }
+
+  // "on", "offset" and "aim" turn into a final position and rotation
+  function placeNode(node, props) {
+    let normalLocal = null;
+    if (props.on) {
+      const entry = findNamed(props.on);
+      const frame = state.mat || Mat.identity();
+      const target = Mat.point(frame, node.position);
+      const hit = projectOnto(entry, target);
+      const off = props.offset ? props.offset[0] : 0;
+      const w = [hit.point[0] + hit.normal[0] * off, hit.point[1] + hit.normal[1] * off, hit.point[2] + hit.normal[2] * off];
+      node.position = Mat.point(Mat.invert(frame), w).map((v) => Math.round(v * 1e6) / 1e6);
+      normalLocal = unit(Mat.dirT(frame, hit.normal));
+    } else if (props.offset) {
+      throw new ClayError('"offset" only works together with "on", e.g.  on "head" offset 0.02');
+    }
+    if (props.aim) {
+      let dir = props.aim;
+      if (dir === 'out') {
+        if (!normalLocal) throw new ClayError('"aim out" only works together with "on", e.g.  on "head" aim out');
+        dir = normalLocal;
+      }
+      node.rotation = aimRotation(dir, node.rotation);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Reading properties:  size 2 at 0 1 0 color red
   // ---------------------------------------------------------------------------
+
+  // A name can be written as a word (name head), a text (name "head") or math (name (side + "_arm"))
+  function wordValue(word, env) {
+    if (isIdent(word) && !env.has(word)) return word;
+    const v = evalExpr(word, env);
+    if (Array.isArray(v)) throw new ClayError('A name or word is needed here, not a list.');
+    return String(v);
+  }
 
   function readProps(words, start, env, allowed) {
     const props = {};
@@ -796,12 +1252,34 @@
         args.push(next);
         i++;
       }
-      if (args.length < min) throw new ClayError(`"${w}" needs ${min === 1 ? 'a value' : min + ' values'}.`);
-      if (min === 1 && max === 3 && args.length === 2) throw new ClayError(`"${w}" needs 1 or 3 values, not 2.`);
+      if (!args.length) throw new ClayError(`"${w}" needs ${min === 1 ? 'a value' : min + ' values'}.`);
 
       if (k === 'color') props.color = resolveColor(args, env);
       else if (k === 'material') props.material = resolveMaterial(args[0], env);
-      else props[k] = args.map((a) => num(evalExpr(a, env)));
+      else if (WORD_PROPS.includes(k)) {
+        props[k] = wordValue(args[0], env);
+        if (k === 'align') {
+          const a = { left: 'left', links: 'left', center: 'center', centre: 'center', mitte: 'center', right: 'right', rechts: 'right' }[props.align.toLowerCase()];
+          if (!a) throw new ClayError('"align" can be left, center or right.');
+          props.align = a;
+        }
+      } else if (k === 'aim' && args.length === 1 && ['out', 'außen', 'aussen', 'raus'].includes(String(args[0]).toLowerCase())) {
+        props.aim = 'out';
+      } else {
+        // Vectors count as several values:  at v  is the same as  at v[0] v[1] v[2]
+        const vals = [];
+        for (const a of args) {
+          const v = evalExpr(a, env);
+          if (Array.isArray(v)) vals.push(...v.map(num)); else vals.push(num(v));
+        }
+        if (vals.length < min || vals.length > max) {
+          throw new ClayError(min === max
+            ? `"${w}" needs ${min === 1 ? 'one value' : min + ' values'}${vals.length ? `, not ${vals.length}` : ''}.`
+            : `"${w}" needs ${min} to ${max} values, not ${vals.length}.`);
+        }
+        if (min === 1 && max === 3 && vals.length === 2) throw new ClayError(`"${w}" needs 1 or 3 values, not 2.`);
+        props[k] = vals;
+      }
     }
     return props;
   }
@@ -848,12 +1326,12 @@
           d.size = s[0]; break;
       }
     }
-    for (const p of ['width', 'height', 'depth', 'radius', 'tube', 'top', 'segments', 'round']) {
+    for (const p of ['width', 'height', 'depth', 'radius', 'tube', 'top', 'segments', 'round', 'caps']) {
       if (props[p]) d[p] = props[p][0];
     }
     for (const [p, v] of Object.entries(d)) {
       if (typeof v !== 'number') continue;
-      if (p === 'top' || p === 'round') {
+      if (p === 'top' || p === 'round' || p === 'caps') {
         if (v < 0) throw new ClayError(`"${p}" can't be less than 0 (it is ${v}).`);
       } else if (v <= 0) throw new ClayError(`"${p}" must be greater than 0 (it is ${v}).`);
     }
@@ -869,6 +1347,9 @@
     const ast = parse(src);
     state.rng = mulberry32(1);
     state.fnDepth = 0;
+    state.named = new Map();
+    state.poses = new Map();
+    state.mat = Mat.identity();
     let steps = 0;
     let shapes = 0;
 
@@ -881,6 +1362,7 @@
       for (const s of stmts) {
         if (++steps > LIMITS.steps) throw new ClayError('Too many steps – is a loop too big?', s.line);
         try {
+          state.mat = ctx.mat;
           execStmt(s, ctx);
         } catch (err) {
           if (err instanceof ClayError) { if (err.line == null) err.line = s.line; throw err; }
@@ -893,8 +1375,17 @@
     function child(ctx, extra) {
       return Object.assign({
         env: new Env(ctx.env), style: Object.assign({}, ctx.style), out: ctx.out, depth: ctx.depth,
-        points: ctx.points, pointDim: ctx.pointDim, pointShape: ctx.pointShape,
+        points: ctx.points, pointDim: ctx.pointDim, pointShape: ctx.pointShape, mat: ctx.mat, loft: ctx.loft,
       }, extra);
+    }
+
+    // Coordinate system of a node's children (in world coordinates)
+    const frameOf = (ctx, node) => Mat.mul(ctx.mat, Mat.compose(node.position, node.rotation, node.scale));
+
+    // Name, "on", "offset" and "aim" for any part
+    function place(node, props) {
+      if (props.name) node.label = props.name;
+      placeNode(node, props);
     }
 
     function countShape() {
@@ -902,8 +1393,29 @@
     }
 
     function push(ctx, node) {
-      if (!ctx.out) throw new ClayError(`Only "point" lines (and let, repeat, if) are allowed inside "${ctx.pointShape}".`);
+      if (!ctx.out) {
+        if (ctx.loft && !ctx.points) throw new ClayError('Only "section", "ellipse" and "rect" (and let, repeat, if) are allowed inside "loft".');
+        throw new ClayError(`Only "point" lines (and let, repeat, if) are allowed inside "${ctx.pointShape}".`);
+      }
       ctx.out.push(node);
+      if (node.label) {
+        const key = node.label.toLowerCase();
+        if (!state.named.has(key)) state.named.set(key, []);
+        state.named.get(key).push({ node, parentMat: ctx.mat });
+      }
+    }
+
+    // Shapes for a loft: a closed outline lying flat (x z), with its own position
+    function addSection(ctx, points, props) {
+      if (!ctx.loft) throw new ClayError('"section", "ellipse" and "rect" only work inside "loft".');
+      if (points.length < 3) throw new ClayError(`A section needs at least 3 points, but has ${points.length}.`);
+      const t = transformOf(props);
+      const cx = points.reduce((a, p) => a + p[0], 0) / points.length;
+      const cz = points.reduce((a, p) => a + p[1], 0) / points.length;
+      const m = Mat.compose(t.position, t.rotation, t.scale);
+      const avgScale = (Math.abs(t.scale[0]) + Math.abs(t.scale[2])) / 2;
+      const radius = points.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cz), 0) / points.length * avgScale;
+      ctx.loft.push(Object.assign({ points, center: Mat.point(m, [cx, 0, cz]), radius }, t));
     }
 
     function execStmt(s, ctx) {
@@ -945,7 +1457,7 @@
               rotation: step.rotation.map((v) => v * k),
               scale: step.scale.map((v) => Math.pow(v, k)),
             };
-            const c = child(ctx, { out: copy.children });
+            const c = child(ctx, { out: copy.children, mat: frameOf(ctx, copy) });
             if (s.varName) c.env.def(s.varName, k);
             execBlock(s.body, c);
             node.children.push(copy);
@@ -982,6 +1494,8 @@
           countShape();
           const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
           if (content !== null) node.text = content;
+          if (props.align) node.dims.align = props.align;
+          place(node, props);
           push(ctx, node);
           return;
         }
@@ -1000,14 +1514,36 @@
           countShape();
           const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
           node.points = c.points;
+          if (s.shape === 'pipe') {
+            if (props.profile) {
+              if (props.profile[0] <= 0 || props.profile[1] <= 0) throw new ClayError('Both "profile" values (width and thickness) must be greater than 0.');
+              node.dims.profile = props.profile;
+            }
+            if (props.facing) {
+              if (props.facing.length !== 3) throw new ClayError('"facing" needs a direction with 3 values, e.g.  facing 0 0 1');
+              node.dims.facing = props.facing;
+            }
+          }
+          place(node, props);
           push(ctx, node);
           return;
         }
         case 'point': {
           if (!ctx.points) throw new ClayError('"point" only works inside lathe, extrude or pipe.');
-          const vals = s.words.map((w) => num(evalExpr(w, ctx.env)));
+          const vals = [];
+          for (const w of s.words) {
+            const kk = kw(w);
+            if ((kk === 'radius' || kk === 'width') && ctx.pointShape === 'pipe' && !ctx.env.has(w)) continue;
+            const v = evalExpr(w, ctx.env);
+            if (Array.isArray(v)) vals.push(...v.map(num)); else vals.push(num(v));
+          }
+          if (ctx.pointShape === 'pipe' && vals.length === 4) {
+            if (vals[3] <= 0) throw new ClayError('The radius of a point must be greater than 0.');
+            ctx.points.push(vals);
+            return;
+          }
           if (vals.length !== ctx.pointDim) {
-            throw new ClayError(`In "${ctx.pointShape}" every point needs ${ctx.pointDim} numbers (${ctx.pointDim === 2 ? 'x y' : 'x y z'}), not ${vals.length}.`);
+            throw new ClayError(`In "${ctx.pointShape}" every point needs ${ctx.pointDim} numbers (${ctx.pointDim === 2 ? (ctx.pointShape === 'section' ? 'x z' : 'x y') : 'x y z'}${ctx.pointShape === 'pipe' ? ', optionally a 4th: radius' : ''}), not ${vals.length}.`);
           }
           ctx.points.push(vals);
           return;
@@ -1016,6 +1552,7 @@
         case 'mirror': {
           const props = readProps(s.words, 0, ctx.env, GROUP_PROPS);
           const node = Object.assign({ type: s.k, children: [], line: s.line }, transformOf(props));
+          place(node, props);
           if (s.k === 'csg') {
             node.op = s.shape;
             // Color/material on the block itself paints the whole result the same
@@ -1023,7 +1560,7 @@
           } else {
             node.axes = s.axes;
           }
-          execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children }));
+          execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children, mat: frameOf(ctx, node) }));
           if (s.k === 'csg' && s.shape !== 'union' && node.children.length < 2) {
             throw new ClayError(`"${s.shape}" needs at least 2 shapes: the first one, and what gets ${s.shape === 'subtract' ? 'subtracted from' : 'intersected with'} it.`);
           }
@@ -1049,8 +1586,106 @@
         case 'group': {
           const props = readProps(s.words, 0, ctx.env, GROUP_PROPS);
           const node = Object.assign({ type: 'group', children: [], line: s.line }, transformOf(props));
-          execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children }));
+          place(node, props);
+          execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children, mat: frameOf(ctx, node) }));
           push(ctx, node);
+          return;
+        }
+        case 'joint': {
+          const name = wordValue(s.nameWord, ctx.env);
+          const props = readProps(s.words, 0, ctx.env, GROUP_PROPS.filter((p) => p !== 'name'));
+          const node = Object.assign({ type: 'group', joint: name, label: name, children: [], line: s.line }, transformOf(props));
+          placeNode(node, props);
+          const pose = state.poses.get(name.toLowerCase());
+          if (pose) { node.rotation = combineRotation(node.rotation, pose); node.posed = true; }
+          execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children, mat: frameOf(ctx, node) }));
+          push(ctx, node);
+          return;
+        }
+        case 'pose': {
+          const name = wordValue(s.nameWord, ctx.env);
+          const props = readProps(s.words, 0, ctx.env, ['rotate']);
+          if (!props.rotate) throw new ClayError('This is how pose works:  pose elbow rotate -80 0 0');
+          state.poses.set(name.toLowerCase(), transformOf(props).rotation);
+          return;
+        }
+        case 'smooth': {
+          const amount = s.amount === null ? 0.1 : num(evalExpr(s.amount, ctx.env));
+          if (amount < 0) throw new ClayError('How soft? The value after "smooth" must be 0 or more, e.g.  smooth 0.1');
+          const props = readProps(s.words, 0, ctx.env, [...GROUP_PROPS, 'detail']);
+          const style = styleOf(ctx.style, props);
+          const node = Object.assign({ type: 'smooth', k: amount, children: [], line: s.line }, transformOf(props));
+          node.detail = props.detail ? Math.max(16, Math.min(200, Math.round(props.detail[0]))) : 72;
+          node.material = style.material;
+          node.opacity = style.opacity;
+          node.override = props.color ? style : null;
+          place(node, props);
+          execBlock(s.body, child(ctx, { style, out: node.children, mat: frameOf(ctx, node) }));
+          if (!node.children.length) throw new ClayError('"smooth" needs at least one shape inside.');
+          push(ctx, node);
+          return;
+        }
+        case 'deform': {
+          const props = readProps(s.words, 0, ctx.env, [...GROUP_PROPS, ...DEFORM_WORDS]);
+          const node = Object.assign({ type: 'deform', children: [], line: s.line }, transformOf(props));
+          node.bend = props.bend ? props.bend[0] : 0;
+          node.twist = props.twist ? props.twist[0] : 0;
+          node.taper = props.taper ? props.taper[0] : 1;
+          if (node.taper < 0) throw new ClayError('"taper" must be 0 or more (1 = no change, 0.5 = half as wide at the top).');
+          place(node, props);
+          execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children, mat: frameOf(ctx, node) }));
+          push(ctx, node);
+          return;
+        }
+        case 'loft': {
+          const props = readProps(s.words, 0, ctx.env, [...GROUP_PROPS, ...SHAPE_PROPS.loft]);
+          const c = child(ctx, { out: null, loft: [], points: null, pointShape: 'loft' });
+          execBlock(s.body, c);
+          if (c.loft.length < 2) throw new ClayError(`"loft" needs at least 2 sections (ellipse, rect or section), but has ${c.loft.length}.`);
+          countShape();
+          const node = makeShape('loft', props, styleOf(ctx.style, props), s.line);
+          node.sections = c.loft;
+          place(node, props);
+          push(ctx, node);
+          return;
+        }
+        case 'section': {
+          if (!ctx.loft) throw new ClayError('"section" only works inside "loft".');
+          const props = readProps(s.words, 0, ctx.env, ['at', 'rotate', 'scale']);
+          const c = child(ctx, { out: null, points: [], pointDim: 2, pointShape: 'section', loft: null });
+          execBlock(s.body, c);
+          addSection(ctx, c.points, props);
+          return;
+        }
+        case 'outline': {
+          if (!ctx.loft) throw new ClayError(`"${s.shape}" only works inside "loft".`);
+          let i = 0;
+          const vals = [];
+          while (i < s.words.length && vals.length < 2 && !(kw(s.words[i]) in PROPS && !ctx.env.has(s.words[i]))) {
+            const v = evalExpr(s.words[i], ctx.env);
+            if (Array.isArray(v)) vals.push(...v.map(num)); else vals.push(num(v));
+            i++;
+          }
+          if (vals.length === 1) vals.push(vals[0]);
+          if (vals.length !== 2) throw new ClayError(`This is how it works:  ${s.shape} 0.4 0.3 at 0 1 0   (width and depth)`);
+          if (vals[0] <= 0 || vals[1] <= 0) throw new ClayError(`The width and depth of "${s.shape}" must be greater than 0.`);
+          const props = readProps(s.words, i, ctx.env, s.shape === 'rect' ? ['at', 'rotate', 'scale', 'round'] : ['at', 'rotate', 'scale']);
+          const [w, d] = [vals[0] / 2, vals[1] / 2];
+          const pts = [];
+          if (s.shape === 'ellipse') {
+            for (let a = 0; a < 64; a++) pts.push([Math.cos((a / 64) * 2 * Math.PI) * w, Math.sin((a / 64) * 2 * Math.PI) * d]);
+          } else {
+            const r = Math.min(props.round ? props.round[0] : 0, w, d);
+            const corners = [[w - r, d - r, 0], [-(w - r), d - r, 90], [-(w - r), -(d - r), 180], [w - r, -(d - r), 270]];
+            for (const [cx, cz, start] of corners) {
+              const n = r > 0 ? 8 : 1;
+              for (let a = 0; a < n; a++) {
+                const ang = (start + (n === 1 ? 45 : (a / (n - 1)) * 90)) * DEG;
+                pts.push(r > 0 ? [cx + Math.cos(ang) * r, cz + Math.sin(ang) * r] : [cx, cz]);
+              }
+            }
+          }
+          addSection(ctx, pts, props);
           return;
         }
         case 'call': {
@@ -1087,7 +1722,8 @@
           }
           const props = readProps(s.words, i, ctx.env, GROUP_PROPS);
           const node = Object.assign({ type: 'group', children: [], line: s.line, name: def.name }, transformOf(props));
-          execBlock(def.body, { env, style: styleOf(ctx.style, props), out: node.children, depth: ctx.depth + 1 });
+          place(node, props);
+          execBlock(def.body, { env, style: styleOf(ctx.style, props), out: node.children, depth: ctx.depth + 1, mat: frameOf(ctx, node) });
           push(ctx, node);
           return;
         }
@@ -1095,7 +1731,19 @@
     }
 
     const nodes = [];
-    execBlock(ast, { env: new Env(null), style: { color: '#d9cbb8', material: 'normal', opacity: 1 }, out: nodes, depth: 0 });
+    execBlock(ast, { env: new Env(null), style: { color: '#d9cbb8', material: 'normal', opacity: 1 }, out: nodes, depth: 0, mat: Mat.identity() });
+    // Poses written after their joint
+    if (state.poses.size) {
+      const walk = (list) => list.forEach((n) => {
+        if (n.joint && !n.posed) {
+          const pose = state.poses.get(n.joint.toLowerCase());
+          if (pose) { n.rotation = combineRotation(n.rotation, pose); n.posed = true; }
+        }
+        if (n.children) walk(n.children);
+      });
+      walk(nodes);
+    }
+    state.named = new Map();
     return { nodes, shapes };
   }
 
@@ -1136,6 +1784,8 @@
     editable(lineText, prop) {
       const info = lineInfo(lineText);
       if (!info || !info.words.length) return false;
+      if (prop === 'rotate' && findProp(info.words, 'aim')) return false;
+      if (prop === 'at' && findProp(info.words, 'on')) return false;
       const f = findProp(info.words, prop);
       if (!f) return true;
       if (prop === 'color' || prop === 'material') return f.args.length > 0;
@@ -1164,6 +1814,8 @@
 
   const Clay = {
     run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS,
+    // For the editor: distance fields for "smooth" blocks
+    geom: { Mat, sdfNode, sminK, color: () => fieldColor },
     SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
   };
