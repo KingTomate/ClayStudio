@@ -160,6 +160,173 @@ box width 1.6 height 1.6 depth 0.7 at 0 0.8 (seite / 2) color #3a2a1a   // Tor
 plane size 20 at 0 -0.02 0 color olivedrab
 `,
 
+    'Spielwürfel': `// Ein Spielwürfel: runder Würfel MINUS Kugeln (subtract)
+// Die Löcher bekommen die Farbe der Kugeln.
+color ivory
+material shiny
+subtract
+  cube size 2 round 0.3 at 0 1 0
+
+  color #222222
+  sphere radius 0.17 at 0 1 1                       // 1 vorne
+  sphere radius 0.17 at -0.5 2 -0.5                 // 2 oben
+  sphere radius 0.17 at 0.5 2 0.5
+  sphere radius 0.17 at 1 1.5 -0.5                  // 3 rechts
+  sphere radius 0.17 at 1 1 0
+  sphere radius 0.17 at 1 0.5 0.5
+  repeat 4 as i                                     // 4 links
+    sphere radius 0.17 at -1 (0.5 + floor(i / 2)) (i % 2 - 0.5)
+  end
+  repeat 4 as i                                     // 5 unten
+    sphere radius 0.17 at (floor(i / 2) - 0.5) 0 (i % 2 - 0.5)
+  end
+  sphere radius 0.17 at 0 0 0
+  repeat 6 as i                                     // 6 hinten
+    sphere radius 0.17 at (i % 2 - 0.5) (0.5 + floor(i / 2) * 0.5) -1
+  end
+end
+`,
+
+    'Tasse': `// Eine Tasse: Zylinder + Henkel verschmelzen, dann innen aushöhlen
+color white
+material shiny
+subtract
+  union
+    cylinder radius 1 height 2 at 0 1 0
+    torus radius 0.55 tube 0.13 at 1.05 1.1 0 rotate 90 0 0    // Henkel
+  end
+  cylinder radius 0.86 height 2 at 0 1.15 0                     // Innenraum
+end
+
+// Kaffee
+cylinder radius 0.86 height 0.05 at 0 1.6 0 color #4a2c1a material shiny
+`,
+
+    'Vase': `// Eine Vase als Drehform (lathe): die Punkte beschreiben den Umriss
+// erster Wert = Abstand zur Mitte, zweiter Wert = Höhe
+color hsl(200, 60, 55)
+material shiny
+lathe segments 64
+  point 0 0
+  repeat 25 as i
+    let y = i * 0.14
+    point (0.75 + sin(i * 15) * 0.4 - i * 0.008) y
+  end
+end
+`,
+
+    'Schachfiguren': `// Schachfiguren aus Drehformen
+define turm
+  subtract
+    lathe
+      point 0 0
+      point 0.9 0
+      point 0.9 0.25
+      point 0.7 0.4
+      point 0.55 1.6
+      point 0.75 1.8
+      point 0.75 2.4
+      point 0 2.4
+    end
+    repeat 4 as i                    // Zinnen ausschneiden
+      box width 1.8 height 0.35 depth 0.25 at 0 2.3 0 rotate (i * 45)
+    end
+  end
+end
+
+define bauer
+  lathe
+    point 0 0
+    point 0.8 0
+    point 0.8 0.2
+    point 0.55 0.35
+    point 0.3 1.2
+    point 0.55 1.3
+    point 0.25 1.4
+    point 0 1.4
+  end
+  sphere radius 0.42 at 0 1.75 0
+end
+
+color ivory
+material shiny
+turm at -2 0 0
+bauer at 0 0 0
+color #2b2b2b
+turm at 2 0 0
+bauer at 4 0 0
+
+// Schachbrett
+repeat 64 as i
+  let x = i % 8
+  let z = floor(i / 8)
+  if (x + z) % 2 == 0
+    box width 1.5 height 0.2 depth 1.5 at (x * 1.5 - 4.25) -0.1 (z * 1.5 - 5.5) color #e8d8b8 material matte
+  else
+    box width 1.5 height 0.2 depth 1.5 at (x * 1.5 - 4.25) -0.1 (z * 1.5 - 5.5) color #6b4a32 material matte
+  end
+end
+`,
+
+    'Raumschiff': `// Raumschiff: eine Seite bauen – "mirror x" macht die andere Seite
+color silver
+material metal
+capsule radius 0.6 height 5 at 0 1.5 0 rotate 90 0 0                // Rumpf
+sphere radius 0.45 at 0 1.85 1.2 color deepskyblue material glass   // Cockpit
+
+mirror x
+  // Flügel: ein Umriss (extrude) mit Dicke
+  extrude depth 0.12 round 0.03 at 0.4 1.4 0 rotate 90 0 0 color steelblue
+    point 0 -1.5
+    point 2.6 -0.6
+    point 2.6 0.2
+    point 0 1.2
+  end
+  cylinder radius 0.25 height 1.4 at 1.3 1.4 -1.6 rotate 90 0 0                         // Triebwerk
+  cylinder radius 0.18 height 0.2 at 1.3 1.4 -2.35 rotate 90 0 0 color orange material glow
+  cylinder radius 0.04 height 1 at 2.6 1.4 0 rotate 90 0 0 color red material glow       // Licht
+end
+`,
+
+    'Stern': `// Ein Stern: die Punkte des Umrisses werden ausgerechnet
+color gold
+material metal
+extrude depth 0.4 round 0.08 at 0 2.2 0
+  repeat 10 as i
+    let r = 2
+    if i % 2 == 1
+      r = 0.85
+    end
+    point (sin(i * 36) * r) (cos(i * 36) * r)
+  end
+end
+
+cylinder radius 0.08 height 1.2 at 0 0.6 0 color dimgray
+`,
+
+    'Rohr-Spirale': `// Ein Rohr (pipe) entlang einer Kurve, die mit repeat berechnet wird
+color hotpink
+material shiny
+pipe radius 0.15
+  repeat 200 as i
+    point (cos(i * 7) * (2 + sin(i * 3))) (i * 0.025 + 0.3) (sin(i * 7) * (2 + sin(i * 3)))
+  end
+end
+
+color #333333
+cylinder radius 0.08 height 5.5 at 0 2.75 0
+`,
+
+    'Schriftzug': `// 3D-Schrift mit text
+color tomato
+material shiny
+text "ClayStudio" size 1 depth 0.35 round 0.04 at 0 1.4 0
+
+color #333333
+cube width 8.5 height 0.4 depth 1.2 round 0.1 at 0 0.2 0
+text "3D mit Code" size 0.35 depth 0.05 at 0 0.2 0.62 color gold
+`,
+
     'Deutsch': `// Clay versteht auch deutsche Wörter!
 farbe rot
 würfel größe 2 bei 0 1 0

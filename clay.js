@@ -24,24 +24,33 @@
   // Wörter der Sprache
   // ---------------------------------------------------------------------------
 
-  const SHAPES = ['cube', 'box', 'sphere', 'cylinder', 'cone', 'pyramid', 'torus', 'capsule', 'plane', 'gem'];
-  const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end'];
-  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity'];
+  // Einfache Formen (eine Zeile)
+  const SHAPES = ['cube', 'box', 'sphere', 'cylinder', 'cone', 'pyramid', 'torus', 'capsule', 'plane', 'gem', 'text'];
+  // Formen aus Punkten (Block mit "point"-Zeilen)
+  const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3 };
+  // Formen verrechnen (Boolean)
+  const CSG_WORDS = ['union', 'subtract', 'intersect'];
+  const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
+  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point'];
   const HELPER_WORDS = ['as', 'times'];
 
   // Eigenschaft -> [mindestens, höchstens] Werte
   const PROPS = {
     at: [3, 3], rotate: [1, 3], scale: [1, 3], size: [1, 3],
     radius: [1, 1], height: [1, 1], width: [1, 1], depth: [1, 1],
-    tube: [1, 1], top: [1, 1], segments: [1, 1],
+    tube: [1, 1], top: [1, 1], segments: [1, 1], round: [1, 1],
     color: [1, 3], material: [1, 1], opacity: [1, 1],
   };
 
   const COMMON_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'size'];
   const GROUP_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity'];
   const SHAPE_PROPS = {
-    cube: ['width', 'height', 'depth'],
-    box: ['width', 'height', 'depth'],
+    text: ['depth', 'round'],
+    lathe: ['segments'],
+    extrude: ['depth', 'round'],
+    pipe: ['radius', 'segments'],
+    cube: ['width', 'height', 'depth', 'round'],
+    box: ['width', 'height', 'depth', 'round'],
     sphere: ['radius', 'segments'],
     gem: ['radius'],
     cylinder: ['radius', 'height', 'top', 'segments'],
@@ -62,6 +71,10 @@
     torus: { radius: 0.5, tube: 0.15 },
     capsule: { radius: 0.3, height: 1 },
     plane: { width: 4, depth: 4 },
+    text: { size: 1, depth: 0.25 },
+    lathe: { segments: 48 },
+    extrude: { depth: 0.5 },
+    pipe: { radius: 0.1 },
   };
 
   const MATERIALS = ['normal', 'matte', 'shiny', 'metal', 'glass', 'glow'];
@@ -77,6 +90,10 @@
     deckkraft: 'opacity',
     setze: 'let', var: 'let', wiederhole: 'repeat', als: 'as', mal: 'times',
     gruppe: 'group', definiere: 'define', wenn: 'if', sonst: 'else', ende: 'end', zufallssaat: 'seed',
+    rund: 'round', rundung: 'round', schrift: 'text',
+    drehform: 'lathe', vase: 'lathe', profil: 'extrude', rohr: 'pipe', schlauch: 'pipe', punkt: 'point',
+    vereine: 'union', plus: 'union', abziehen: 'subtract', minus: 'subtract', schneide: 'intersect',
+    schnitt: 'intersect', spiegle: 'mirror', spiegel: 'mirror', spiegeln: 'mirror',
   };
 
   const MATERIAL_ALIASES = {
@@ -110,7 +127,7 @@
   const ALL_KEYWORDS = new Set([...SHAPES, ...BLOCK_WORDS, ...STATEMENT_WORDS, ...HELPER_WORDS]);
   const isReserved = (name) => ALL_KEYWORDS.has(kw(name));
   const isIdent = (s) => /^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/.test(s);
-  const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else'];
+  const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
 
   // ---------------------------------------------------------------------------
   // Hilfen für gute Fehlermeldungen
@@ -510,6 +527,30 @@
           continue;
         }
 
+        if (k in POINT_SHAPES || CSG_WORDS.includes(k)) {
+          const blk = parseBlock(['end'], line, words[0]);
+          body.push({ k: k in POINT_SHAPES ? 'pointshape' : 'csg', shape: k, words: words.slice(1), body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'mirror') {
+          const axes = [false, false, false];
+          let w = 1;
+          while (w < words.length && /^[xyz]+$/i.test(words[w])) {
+            for (const ch of words[w].toLowerCase()) axes['xyz'.indexOf(ch)] = true;
+            w++;
+          }
+          if (!axes.some(Boolean)) throw new ClayError('Wo soll gespiegelt werden? Zum Beispiel:  mirror x', line);
+          const blk = parseBlock(['end'], line, words[0]);
+          body.push({ k: 'mirror', axes, words: words.slice(w), body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'point') {
+          body.push({ k: 'point', words: words.slice(1), line });
+          continue;
+        }
+
         if (k === 'color' || k === 'material' || k === 'opacity') {
           body.push({ k: 'style', words, line });
           continue;
@@ -651,13 +692,21 @@
           d.width = s[0]; d.height = three ? s[1] : s[0]; break;
         case 'plane':
           d.width = s[0]; d.depth = three ? s[2] : s[0]; break;
+        case 'text':
+          d.size = s[0]; break;
       }
     }
-    for (const p of ['width', 'height', 'depth', 'radius', 'tube', 'top', 'segments']) {
+    for (const p of ['width', 'height', 'depth', 'radius', 'tube', 'top', 'segments', 'round']) {
       if (props[p]) d[p] = props[p][0];
     }
     for (const [p, v] of Object.entries(d)) {
-      if (p === 'top' ? v < 0 : v <= 0) throw new ClayError(`"${p}" muss größer als 0 sein (ist ${v}).`);
+      if (typeof v !== 'number') continue;
+      if (p === 'top' || p === 'round') {
+        if (v < 0) throw new ClayError(`"${p}" darf nicht kleiner als 0 sein (ist ${v}).`);
+      } else if (v <= 0) throw new ClayError(`"${p}" muss größer als 0 sein (ist ${v}).`);
+    }
+    if (d.round && (shape === 'cube' || shape === 'box')) {
+      d.round = Math.min(d.round, Math.min(d.width, d.height, d.depth) / 2 - 1e-4);
     }
     if (d.segments != null) d.segments = Math.max(3, Math.min(128, Math.round(d.segments)));
     return Object.assign({ type: 'shape', shape, dims: d, color: style.color, material: style.material, opacity: style.opacity, line },
@@ -688,7 +737,19 @@
     }
 
     function child(ctx, extra) {
-      return Object.assign({ env: new Env(ctx.env), style: Object.assign({}, ctx.style), out: ctx.out, depth: ctx.depth }, extra);
+      return Object.assign({
+        env: new Env(ctx.env), style: Object.assign({}, ctx.style), out: ctx.out, depth: ctx.depth,
+        points: ctx.points, pointDim: ctx.pointDim, pointShape: ctx.pointShape,
+      }, extra);
+    }
+
+    function countShape() {
+      if (++shapes > LIMITS.shapes) throw new ClayError(`Mehr als ${LIMITS.shapes} Formen – das wird zu langsam.`);
+    }
+
+    function push(ctx, node) {
+      if (!ctx.out) throw new ClayError(`In "${ctx.pointShape}" dürfen nur "point"-Zeilen stehen (und let, repeat, if).`);
+      ctx.out.push(node);
     }
 
     function execStmt(s, ctx) {
@@ -708,9 +769,68 @@
         }
         case 'shape': {
           const allowed = [...COMMON_PROPS, ...SHAPE_PROPS[s.shape]];
+          let start = 0;
+          let content = null;
+          if (s.shape === 'text') {
+            const w = s.words[0];
+            if (w === undefined || (kw(w) in PROPS && !ctx.env.has(w))) {
+              throw new ClayError('Welcher Text? Zum Beispiel:  text "Hallo" size 1');
+            }
+            content = String(evalExpr(w, ctx.env));
+            if (!content.trim()) throw new ClayError('Der Text ist leer.');
+            start = 1;
+          }
+          const props = readProps(s.words, start, ctx.env, allowed);
+          countShape();
+          const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
+          if (content !== null) node.text = content;
+          push(ctx, node);
+          return;
+        }
+        case 'pointshape': {
+          const allowed = [...GROUP_PROPS, ...SHAPE_PROPS[s.shape]];
           const props = readProps(s.words, 0, ctx.env, allowed);
-          if (++shapes > LIMITS.shapes) throw new ClayError(`Mehr als ${LIMITS.shapes} Formen – das wird zu langsam.`);
-          ctx.out.push(makeShape(s.shape, props, styleOf(ctx.style, props), s.line));
+          const c = child(ctx, { out: null, points: [], pointDim: POINT_SHAPES[s.shape], pointShape: s.shape });
+          execBlock(s.body, c);
+          const need = s.shape === 'extrude' ? 3 : 2;
+          if (c.points.length < need) {
+            throw new ClayError(`"${s.shape}" braucht mindestens ${need} Punkte (point-Zeilen), hat aber ${c.points.length}.`);
+          }
+          if (s.shape === 'lathe' && c.points.some((p) => p[0] < 0)) {
+            throw new ClayError('Bei "lathe" muss der erste Wert jedes Punkts (der Abstand zur Mitte) 0 oder mehr sein.');
+          }
+          countShape();
+          const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
+          node.points = c.points;
+          push(ctx, node);
+          return;
+        }
+        case 'point': {
+          if (!ctx.points) throw new ClayError('"point" geht nur innerhalb von lathe, extrude oder pipe.');
+          const vals = s.words.map((w) => num(evalExpr(w, ctx.env)));
+          if (vals.length !== ctx.pointDim) {
+            throw new ClayError(`In "${ctx.pointShape}" braucht jeder Punkt ${ctx.pointDim} Zahlen (${ctx.pointDim === 2 ? 'x y' : 'x y z'}), nicht ${vals.length}.`);
+          }
+          ctx.points.push(vals);
+          return;
+        }
+        case 'csg':
+        case 'mirror': {
+          const props = readProps(s.words, 0, ctx.env, GROUP_PROPS);
+          const node = Object.assign({ type: s.k, children: [], line: s.line }, transformOf(props));
+          if (s.k === 'csg') {
+            node.op = s.shape;
+            // Farbe/Material direkt am Block färben das ganze Ergebnis einheitlich
+            node.override = props.color || props.material || props.opacity ? styleOf(ctx.style, props) : null;
+          } else {
+            node.axes = s.axes;
+          }
+          execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children }));
+          if (s.k === 'csg' && s.shape !== 'union' && node.children.length < 2) {
+            throw new ClayError(`"${s.shape}" braucht mindestens 2 Formen: die erste, und was davon ${s.shape === 'subtract' ? 'abgezogen' : 'geschnitten'} wird.`);
+          }
+          if (s.k === 'csg' && node.children.length === 0) throw new ClayError('"union" braucht mindestens eine Form.');
+          push(ctx, node);
           return;
         }
         case 'repeat': {
@@ -732,7 +852,7 @@
           const props = readProps(s.words, 0, ctx.env, GROUP_PROPS);
           const node = Object.assign({ type: 'group', children: [], line: s.line }, transformOf(props));
           execBlock(s.body, child(ctx, { style: styleOf(ctx.style, props), out: node.children }));
-          ctx.out.push(node);
+          push(ctx, node);
           return;
         }
         case 'call': {
@@ -756,13 +876,19 @@
             throw new ClayError(`"${def.name}" braucht ${need} – bekommen hat es ${args.length}.`);
           }
           const values = args.map((a) => evalExpr(a, ctx.env));
-          const props = readProps(s.words, i, ctx.env, GROUP_PROPS);
           if (ctx.depth + 1 > LIMITS.depth) throw new ClayError(`"${def.name}" ruft sich zu oft selbst auf.`);
           const env = new Env(def.env);
           def.params.forEach((p, idx) => env.def(p, values[idx]));
+          if (ctx.points) {
+            // Innerhalb von lathe/extrude/pipe darf ein eigener Befehl Punkte liefern
+            if (i < s.words.length) throw new ClayError(`Mit "${s.words[i]}" weiß ich hier nichts anzufangen.`);
+            execBlock(def.body, Object.assign({}, ctx, { env, depth: ctx.depth + 1 }));
+            return;
+          }
+          const props = readProps(s.words, i, ctx.env, GROUP_PROPS);
           const node = Object.assign({ type: 'group', children: [], line: s.line, name: def.name }, transformOf(props));
           execBlock(def.body, { env, style: styleOf(ctx.style, props), out: node.children, depth: ctx.depth + 1 });
-          ctx.out.push(node);
+          push(ctx, node);
           return;
         }
       }
@@ -782,7 +908,7 @@
 
   const Clay = {
     run, parse, ClayError, commentIndex, opensBlock, kw,
-    SHAPES, PROPS, MATERIALS, FUNCS: Object.keys(FUNCS),
+    SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
   };
 

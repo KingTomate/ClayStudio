@@ -32,6 +32,11 @@ Eine Zeile mit einer Form baut ein Objekt. Ohne Eigenschaften hat es die Standar
 | `capsule` | `kapsel` | `radius height` | 0.3 / 1 |
 | `gem` | `edelstein`, `kristall` | `radius` | 0.5 |
 | `plane` | `ebene`, `fläche` | `width depth` | 4 × 4 |
+| `text "…"` | `schrift` | `size` (Buchstabenhöhe), `depth` (Dicke), `round` | 1 / 0.25 |
+
+Würfel und Quader können **runde Kanten** haben: `cube size 2 round 0.2`.
+
+Beim Text kommt der Inhalt direkt nach `text`. Mit Variablen geht das auch: `text (name + "!") size 1`.
 
 `size` funktioniert bei allen Formen: Bei Kugeln ist es der Durchmesser, bei Zylindern Durchmesser und Höhe.
 
@@ -195,7 +200,130 @@ baum 1.5 at -4 0 0 scale 0.7 rotate 20
 - Ein Befehl kann überall in der Datei stehen, auch unter der Stelle, wo er benutzt wird.
 - Befehle dürfen sich selbst aufrufen (bis zu 40 Mal tief), z.B. für Fraktale.
 
-## 9. Deutsche Wörter
+## 9. Formen verrechnen: `union`, `subtract`, `intersect`
+
+Damit baust du Formen, die man aus einfachen Teilen nicht zusammenstecken kann: Löcher, Aushöhlungen, abgeschnittene Teile.
+
+| Befehl | Deutsch | Was passiert |
+|---|---|---|
+| `union` | `vereine`, `plus` | Alle Formen werden zu einer verschmolzen |
+| `subtract` | `minus`, `abziehen` | Die **erste** Form minus alle anderen (Löcher) |
+| `intersect` | `schneide`, `schnitt` | Nur was **in allen** Formen gleichzeitig ist, bleibt |
+
+```clay
+// Eine Tasse
+subtract
+  union
+    cylinder radius 1 height 2 at 0 1 0
+    torus radius 0.55 tube 0.13 at 1.05 1.1 0 rotate 90 0 0
+  end
+  cylinder radius 0.86 height 2 at 0 1.15 0
+end
+```
+
+- Die Blöcke dürfen ineinander stehen und auch `repeat`, `if`, `group` und eigene Befehle enthalten.
+- Jede Form behält ihre Farbe. Ein Loch bekommt die Farbe der Form, die abgezogen wurde. So kann man z.B. die Augen eines Spielwürfels schwarz machen.
+- Eine Farbe am Block färbt das ganze Ergebnis einheitlich: `subtract color red`.
+- Hinter dem Blockwort gehen `at rotate scale color material opacity`.
+- Tipp: Die abgezogene Form ruhig etwas größer machen als nötig, sonst bleiben hauchdünne Reste.
+
+## 10. Spiegeln: `mirror`
+
+Viele Dinge sind symmetrisch (Gesichter, Autos, Flugzeuge). Baue nur eine Seite, `mirror` macht die andere:
+
+```clay
+sphere radius 1 at 0 1 0
+mirror x
+  sphere radius 0.15 at 0.35 1.3 0.9 color black    // ein Auge -> zwei Augen
+end
+```
+
+- `mirror x` spiegelt links/rechts, `mirror z` vorne/hinten, `mirror y` oben/unten.
+- `mirror x z` macht **vier** Kopien (z.B. vier Tischbeine aus einem).
+- Deutsch: `spiegle x` … `ende`
+
+## 11. Formen aus Punkten: `lathe`, `extrude`, `pipe`
+
+Diese drei Formen bekommen einen Block mit `point`-Zeilen (Deutsch: `punkt`).
+
+### `lathe` – Drehform
+
+Du beschreibst den **halben Umriss**, ClayStudio dreht ihn einmal rundherum. Perfekt für Vasen, Flaschen, Gläser, Schachfiguren, Lampen.
+Jeder Punkt ist `point abstand höhe` (Abstand zur Mitte, Höhe).
+
+```clay
+lathe segments 64
+  point 0 0
+  point 1 0
+  point 0.8 1
+  point 0.4 2
+  point 0.5 2.5
+end
+```
+
+Fängt der Umriss bei Abstand 0 an und hört bei Abstand 0 auf, ist die Form oben und unten geschlossen.
+
+### `extrude` – Umriss mit Dicke
+
+Du zeichnest einen flachen Umriss (`point x y`), der dann Dicke bekommt (`depth`). Für Sterne, Herzen, Flügel, Buchstaben, Zahnräder.
+
+```clay
+extrude depth 0.4 round 0.05
+  point 0 0
+  point 2 0
+  point 2 1
+  point 1 2
+  point 0 1
+end
+```
+
+Der Umriss liegt in der x-y-Ebene, die Dicke geht nach vorne und hinten. Mit `rotate 90 0 0` liegt er flach.
+
+### `pipe` – Rohr entlang einer Kurve
+
+Ein Rohr mit `radius`, das weich durch alle Punkte (`point x y z`) läuft. Für Kabel, Schläuche, Achterbahnen, Henkel.
+
+```clay
+pipe radius 0.1
+  point 0 0 0
+  point 1 2 0
+  point 3 2 1
+  point 4 0 1
+end
+```
+
+### Punkte berechnen
+
+Das Beste: Punkte kann man mit `repeat`, `let` und `if` ausrechnen.
+
+```clay
+// Ein Stern mit 5 Zacken
+extrude depth 0.4
+  repeat 10 as i
+    let r = 2
+    if i % 2 == 1
+      r = 0.85
+    end
+    point (sin(i * 36) * r) (cos(i * 36) * r)
+  end
+end
+```
+
+Auch eigene Befehle dürfen Punkte liefern:
+
+```clay
+define kreis r n
+  repeat n as i
+    point (cos(i * 360 / n) * r) (sin(i * 360 / n) * r)
+  end
+end
+
+extrude depth 0.2
+  kreis 2 6     // Sechseck
+end
+```
+
+## 12. Deutsche Wörter
 
 | Englisch | Deutsch |
 |---|---|
@@ -206,14 +334,18 @@ baum 1.5 at -4 0 0 scale 0.7 rotate 20
 | `define` | `definiere` |
 | `color at size rotate scale` | `farbe bei größe drehe skaliere` |
 | `width height depth` | `breite höhe tiefe` |
+| `union subtract intersect` | `vereine minus schneide` |
+| `mirror` | `spiegle` |
+| `lathe extrude pipe point` | `drehform profil rohr punkt` |
+| `text round` | `schrift rund` |
 
-## 10. Grenzen
+## 13. Grenzen
 
 - Höchstens 20 000 Formen pro Modell
 - `repeat` höchstens 100 000 Mal
 - Variablen dürfen nicht wie Befehle heißen (`cube`, `repeat`, `ring` …)
 
-## 11. Fehlermeldungen
+## 14. Fehlermeldungen
 
 Clay sagt dir, in welcher Zeile etwas nicht stimmt, und macht Vorschläge:
 

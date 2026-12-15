@@ -1,0 +1,91 @@
+{
+  "name": "claystudio",
+  "version": "2.0.0",
+  "description": "3D-Modelle bauen mit der einfachen Sprache Clay",
+  "main": "electron/main.js",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2020 --loader:.json=json --outfile=app.bundle.js",
+    "start": "npm run build && electron .",
+    "test": "node test/run-tests.js",
+    "icon": "node build/make-icon.js",
+    "dist": "npm run build && electron-builder --win"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KingTomate/ClayStudio.git"
+  },
+  "author": "KingTomate",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/KingTomate/ClayStudio/issues"
+  },
+  "homepage": "https://github.com/KingTomate/ClayStudio#readme",
+  "dependencies": {
+    "three": "^0.187.0",
+    "three-bvh-csg": "^0.0.19",
+    "three-mesh-bvh": "^0.10.1"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "electron-winstaller@5.4.0": true
+  },
+  "productName": "ClayStudio",
+  "build": {
+    "appId": "com.kingtomate.claystudio",
+    "productName": "ClayStudio",
+    "files": [
+      "index.html",
+      "style.css",
+      "clay.js",
+      "examples.js",
+      "app.bundle.js",
+      "electron/**",
+      "build/icon.png",
+      "!node_modules/**/*"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "fileAssociations": [
+      {
+        "ext": "clay",
+        "name": "Clay-Modell",
+        "description": "ClayStudio 3D-Modell"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ClayStudio",
+      "artifactName": "ClayStudio-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "ClayStudio-${version}-portable.exe"
+    }
+  }
+}

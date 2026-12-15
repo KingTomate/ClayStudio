@@ -7,14 +7,6 @@
 <link rel="stylesheet" href="style.css">
 <script src="clay.js"></script>
 <script src="examples.js"></script>
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-  }
-}
-</script>
 </head>
 <body>
 
@@ -86,7 +78,47 @@ sphere radius 0.5 at 0 2.5 0 color gold</pre>
         <tr><td>capsule</td><td>Kapsel – <code>radius height</code></td></tr>
         <tr><td>gem</td><td>Edelstein – <code>radius</code></td></tr>
         <tr><td>plane</td><td>Flache Platte (Boden) – <code>width depth</code></td></tr>
+        <tr><td>text "Hi"</td><td>3D-Schrift – <code>size depth round</code></td></tr>
       </table>
+      <p><code>cube size 2 round 0.2</code> macht runde Kanten.</p>
+
+      <h3>Formen verrechnen</h3>
+      <pre>subtract            // erste Form minus den Rest
+  cube size 2 round 0.2
+  sphere radius 1.3
+end</pre>
+      <table>
+        <tr><td>union</td><td>Alles zu einer Form verschmelzen</td></tr>
+        <tr><td>subtract</td><td>Löcher machen: erste Form minus alle anderen</td></tr>
+        <tr><td>intersect</td><td>Nur behalten, wo sich alle überlappen</td></tr>
+      </table>
+      <p>Die Löcher bekommen die Farbe der abgezogenen Form. <code>subtract color red</code> färbt alles gleich.</p>
+
+      <h3>Spiegeln</h3>
+      <pre>mirror x            // baut eine Seite, die andere kommt von selbst
+  sphere at 1 2 0.5
+end</pre>
+      <p>Auch <code>mirror z</code> oder <code>mirror x z</code> (4-fach).</p>
+
+      <h3>Formen aus Punkten</h3>
+      <pre>lathe               // Drehform (Vase, Flasche, Schachfigur)
+  point 0 0         // Abstand zur Mitte, Höhe
+  point 1 0
+  point 0.5 2
+end
+
+extrude depth 0.3   // Umriss mit Dicke (Stern, Flügel, Logo)
+  point 0 0
+  point 2 0
+  point 1 1.5
+end
+
+pipe radius 0.1     // Rohr entlang einer Kurve (x y z)
+  point 0 0 0
+  point 1 2 0
+  point 3 2 1
+end</pre>
+      <p>Punkte kann man auch mit <code>repeat</code> berechnen!</p>
 
       <h3>Eigenschaften</h3>
       <table>
@@ -144,12 +176,15 @@ baum 3 at 4 0 0 scale 1.5</pre>
       <p>Clay versteht auch: <code>würfel quader kugel zylinder kegel pyramide ring kapsel edelstein ebene</code>,
       <code>farbe bei größe höhe breite tiefe drehe skaliere</code>,
       <code>setze wiederhole als wenn sonst gruppe definiere ende</code>,
+      <code>vereine minus schneide spiegle drehform profil rohr punkt schrift rund</code>,
       Farben wie <code>rot blau grün gelb</code> und Materialien wie <code>matt glänzend metall glas leuchtend</code>.</p>
 
       <h3>Tastatur</h3>
       <table>
         <tr><td>Tab</td><td>Einrücken</td></tr>
         <tr><td>Strg + S</td><td>Speichern</td></tr>
+        <tr><td>Strg + O</td><td>Öffnen</td></tr>
+        <tr><td>F1</td><td>Diese Hilfe</td></tr>
         <tr><td>Strg + Enter</td><td>Modell zentrieren</td></tr>
         <tr><td>Strg + /</td><td>Zeile aus-/einkommentieren</td></tr>
       </table>
@@ -163,588 +198,6 @@ baum 3 at 4 0 0 scale 1.5</pre>
   <span id="stats"></span>
 </footer>
 
-<script type="module">
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { STLExporter } from 'three/addons/exporters/STLExporter.js';
-import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-
-const $ = (id) => document.getElementById(id);
-const codeEl = $('code');
-const hlEl = $('highlight');
-const gutterEl = $('gutter');
-const statusEl = $('status');
-const statsEl = $('stats');
-const view = $('view');
-const STORAGE_KEY = 'claystudio.code';
-const TITLE_KEY = 'claystudio.title';
-
-// ============================================================================
-// 3D-Szene
-// ============================================================================
-
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
-view.prepend(renderer.domElement);
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x23252d);
-scene.fog = new THREE.Fog(0x23252d, 60, 160);
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.55;
-
-const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 2000);
-camera.position.set(8, 6, 10);
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.target.set(0, 1, 0);
-
-scene.add(new THREE.HemisphereLight(0xfff4e6, 0x3a3f4f, 1.1));
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-sun.position.set(6, 12, 8);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.02;
-scene.add(sun, sun.target);
-
-const grid = new THREE.GridHelper(40, 40, 0x6a6f7e, 0x363a46);
-grid.position.y = 0.001;
-scene.add(grid);
-
-const shadowCatcher = new THREE.Mesh(
-  new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2),
-  new THREE.ShadowMaterial({ opacity: 0.28 })
-);
-shadowCatcher.receiveShadow = true;
-shadowCatcher.position.y = -0.03;
-scene.add(shadowCatcher);
-
-const modelRoot = new THREE.Group();
-modelRoot.name = 'Modell';
-scene.add(modelRoot);
-
-let selectionBox = null;
-let spinning = false;
-
-function resize() {
-  const w = view.clientWidth, h = view.clientHeight;
-  if (!w || !h) return;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-}
-new ResizeObserver(resize).observe(view);
-
-renderer.setAnimationLoop(() => {
-  if (spinning) modelRoot.rotation.y += 0.004;
-  if (selectionBox) selectionBox.update();
-  controls.update();
-  renderer.render(scene, camera);
-});
-
-// ============================================================================
-// Clay-Objekte -> three.js
-// ============================================================================
-
-const DEG = Math.PI / 180;
-
-function makeGeometry(shape, d) {
-  const seg = d.segments;
-  switch (shape) {
-    case 'cube':
-    case 'box': return new THREE.BoxGeometry(d.width, d.height, d.depth);
-    case 'sphere': return new THREE.SphereGeometry(d.radius, seg || 40, Math.max(2, Math.round((seg || 40) / 2)));
-    case 'gem': return new THREE.IcosahedronGeometry(d.radius, 0);
-    case 'cylinder': return new THREE.CylinderGeometry(d.top ?? d.radius, d.radius, d.height, seg || 40);
-    case 'cone': return new THREE.ConeGeometry(d.radius, d.height, seg || 40);
-    case 'pyramid': return new THREE.ConeGeometry(d.width * Math.SQRT1_2, d.height, 4).rotateY(Math.PI / 4);
-    case 'torus': return new THREE.TorusGeometry(d.radius, d.tube, 20, seg || 48).rotateX(Math.PI / 2);
-    case 'capsule': return new THREE.CapsuleGeometry(d.radius, Math.max(0.0001, d.height - 2 * d.radius), 10, seg || 24);
-    case 'plane': return new THREE.PlaneGeometry(d.width, d.depth).rotateX(-Math.PI / 2);
-  }
-  throw new Error('Unbekannte Form ' + shape);
-}
-
-const materialCache = new Map();
-
-function makeMaterial(color, kind, opacity, doubleSide) {
-  const key = [color, kind, opacity, doubleSide].join('|');
-  if (materialCache.has(key)) return materialCache.get(key);
-  const c = new THREE.Color(color);
-  let m;
-  switch (kind) {
-    case 'matte': m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, metalness: 0 }); break;
-    case 'shiny': m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.18, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }); break;
-    case 'metal': m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.28, metalness: 1 }); break;
-    case 'glass': m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.05, metalness: 0, transmission: 1, thickness: 0.6, ior: 1.5 }); break;
-    case 'glow': m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.6, roughness: 0.5 }); break;
-    default: m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.05 });
-  }
-  if (opacity < 1) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
-  if (doubleSide) m.side = THREE.DoubleSide;
-  m.name = `${kind}-${c.getHexString()}`;
-  materialCache.set(key, m);
-  return m;
-}
-
-function buildNodes(nodes, parent) {
-  for (const n of nodes) {
-    let obj;
-    if (n.type === 'group') {
-      obj = new THREE.Group();
-      obj.name = n.name || 'Gruppe';
-      buildNodes(n.children, obj);
-    } else {
-      obj = new THREE.Mesh(makeGeometry(n.shape, n.dims), makeMaterial(n.color, n.material, n.opacity, n.shape === 'plane'));
-      obj.name = n.shape;
-      obj.castShadow = n.material !== 'glow' && n.opacity > 0.3;
-      obj.receiveShadow = true;
-    }
-    obj.position.fromArray(n.position);
-    obj.rotation.set(n.rotation[0] * DEG, n.rotation[1] * DEG, n.rotation[2] * DEG);
-    obj.scale.fromArray(n.scale.map((v) => (v === 0 ? 1e-4 : v)));
-    obj.userData.line = n.line;
-    parent.add(obj);
-  }
-}
-
-function clearModel() {
-  clearSelection();
-  modelRoot.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
-  modelRoot.clear();
-}
-
-function updateLightForModel() {
-  const box = new THREE.Box3().setFromObject(modelRoot);
-  if (box.isEmpty()) return;
-  const center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(4, box.getSize(new THREE.Vector3()).length() / 2);
-  sun.target.position.copy(center);
-  sun.position.copy(center).add(new THREE.Vector3(0.5, 1, 0.65).normalize().multiplyScalar(radius * 2.5));
-  const cam = sun.shadow.camera;
-  cam.left = cam.bottom = -radius * 1.3;
-  cam.right = cam.top = radius * 1.3;
-  cam.near = 0.1;
-  cam.far = radius * 6;
-  cam.updateProjectionMatrix();
-}
-
-function fitView() {
-  const box = new THREE.Box3().setFromObject(modelRoot);
-  if (box.isEmpty()) return;
-  const center = box.getCenter(new THREE.Vector3());
-  const size = Math.max(1, box.getSize(new THREE.Vector3()).length());
-  const dist = (size / 2) / Math.tan((camera.fov * DEG) / 2) * 1.15;
-  const dir = camera.position.clone().sub(controls.target);
-  if (dir.lengthSq() < 1e-6) dir.set(1, 0.7, 1.3);
-  dir.normalize();
-  if (dir.y < 0.15) { dir.y = 0.5; dir.normalize(); }
-  controls.target.copy(center);
-  camera.position.copy(center).addScaledVector(dir, dist);
-  camera.near = Math.max(0.01, dist / 200);
-  camera.far = dist * 100;
-  camera.updateProjectionMatrix();
-}
-
-// ============================================================================
-// Code ausführen
-// ============================================================================
-
-let errorLine = null;
-let selectedLine = null;
-let lastGoodShapes = 0;
-
-function rebuild() {
-  const src = codeEl.value;
-  localStorage.setItem(STORAGE_KEY, src);
-  let result;
-  try {
-    result = Clay.run(src);
-  } catch (e) {
-    errorLine = e.line || null;
-    statusEl.className = 'error';
-    statusEl.textContent = (e.line ? `Zeile ${e.line}: ` : '') + e.message;
-    statusEl.title = e.line ? 'Klicken, um zur Zeile zu springen' : '';
-    renderHighlight();
-    return false;
-  }
-  errorLine = null;
-  clearModel();
-  buildNodes(result.nodes, modelRoot);
-  updateLightForModel();
-  lastGoodShapes = result.shapes;
-  statusEl.className = 'ok';
-  statusEl.textContent = 'Alles gut';
-  statusEl.title = '';
-  statsEl.textContent = `${result.shapes} ${result.shapes === 1 ? 'Form' : 'Formen'}`;
-  renderHighlight();
-  return true;
-}
-
-let runTimer = 0;
-function scheduleRun() {
-  clearTimeout(runTimer);
-  runTimer = setTimeout(rebuild, 220);
-}
-
-statusEl.addEventListener('click', () => { if (errorLine) goToLine(errorLine); });
-
-// ============================================================================
-// Editor mit Farben
-// ============================================================================
-
-const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const SHAPE_WORDS = new Set(Clay.SHAPES);
-const BLOCK_WORDS = new Set(Clay.BLOCK_WORDS);
-const STMT_WORDS = new Set([...Clay.STATEMENT_WORDS, ...Clay.HELPER_WORDS]);
-const PROP_WORDS = new Set(Object.keys(Clay.PROPS));
-const FUNC_WORDS = new Set(Clay.FUNCS);
-const MAT_WORDS = new Set([...Clay.MATERIALS, ...Object.keys(Clay.MATERIAL_ALIASES)]);
-const TOKEN_RE = /("[^"]*"?)|(#[0-9a-fA-F]{3,6}\b)|(\d+(?:\.\d+)?|\.\d+)|([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)|([^"#\dA-Za-zÄÖÜäöüß_]+|.)/g;
-
-function cssColorOf(word) {
-  const l = word.toLowerCase();
-  const c = Clay.COLOR_ALIASES[l] || l;
-  return CSS.supports('color', c) ? c : null;
-}
-
-function highlightLine(line, defined) {
-  const ci = Clay.commentIndex(line);
-  const code = ci < 0 ? line : line.slice(0, ci);
-  const comment = ci < 0 ? '' : line.slice(ci);
-  let out = '';
-  let prev = null;
-  let first = true;
-  code.replace(TOKEN_RE, (m, str, hex, numTok, word, other) => {
-    const e = escapeHtml(m);
-    if (str) out += `<span class="t-str">${e}</span>`;
-    else if (hex) out += `<span class="t-num t-color" style="border-color:${m}">${e}</span>`;
-    else if (numTok) out += `<span class="t-num">${e}</span>`;
-    else if (word) {
-      const k = Clay.kw(word);
-      const lower = word.toLowerCase();
-      let cls = '';
-      let style = '';
-      if (SHAPE_WORDS.has(k)) cls = 't-shape';
-      else if (BLOCK_WORDS.has(k)) cls = 't-block';
-      else if (STMT_WORDS.has(k)) cls = 't-stmt';
-      else if (PROP_WORDS.has(k)) cls = 't-prop';
-      else if (FUNC_WORDS.has(lower)) cls = 't-func';
-      else if (prev === 'material' && MAT_WORDS.has(lower)) cls = 't-mat';
-      else if (prev === 'color' && cssColorOf(word)) { cls = 't-color'; style = `border-color:${cssColorOf(word)}`; }
-      else if (first && defined.has(lower)) cls = 't-call';
-      out += cls ? `<span class="${cls}"${style ? ` style="${style}"` : ''}>${e}</span>` : e;
-      prev = k;
-      first = false;
-      return m;
-    } else out += e;
-    if (!/^\s+$/.test(m)) first = false;
-    return m;
-  });
-  if (comment) out += `<span class="t-com">${escapeHtml(comment)}</span>`;
-  return out;
-}
-
-function renderHighlight() {
-  const lines = codeEl.value.split('\n');
-  const defined = new Set();
-  for (const l of lines) {
-    const m = /^\s*(define|definiere)\s+([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)/i.exec(l);
-    if (m) defined.add(m[2].toLowerCase());
-  }
-  let html = '';
-  let gutter = '';
-  lines.forEach((l, i) => {
-    const n = i + 1;
-    const cls = n === errorLine ? 'err' : n === selectedLine ? 'sel' : '';
-    html += `<span class="line${cls ? ' mark ' + cls : ''}">${highlightLine(l, defined)}</span>\n`;
-    gutter += `<span class="${cls}">${n}</span>\n`;
-  });
-  hlEl.innerHTML = html + ' ';
-  gutterEl.innerHTML = gutter + ' ';
-  syncScroll();
-}
-
-function syncScroll() {
-  hlEl.scrollTop = codeEl.scrollTop;
-  hlEl.scrollLeft = codeEl.scrollLeft;
-  gutterEl.scrollTop = codeEl.scrollTop;
-}
-
-codeEl.addEventListener('scroll', syncScroll);
-codeEl.addEventListener('input', () => { selectedLine = null; renderHighlight(); scheduleRun(); });
-
-function insertText(text) {
-  // execCommand behält die Rückgängig-Funktion (Strg+Z)
-  if (!document.execCommand('insertText', false, text)) {
-    codeEl.setRangeText(text, codeEl.selectionStart, codeEl.selectionEnd, 'end');
-    codeEl.dispatchEvent(new Event('input'));
-  }
-}
-
-function currentLineRange() {
-  const v = codeEl.value;
-  const start = v.lastIndexOf('\n', codeEl.selectionStart - 1) + 1;
-  let end = v.indexOf('\n', codeEl.selectionEnd);
-  if (end < 0) end = v.length;
-  return [start, end];
-}
-
-codeEl.addEventListener('keydown', (e) => {
-  if (e.key === 'Tab') {
-    e.preventDefault();
-    const v = codeEl.value;
-    if (codeEl.selectionStart === codeEl.selectionEnd && !e.shiftKey) { insertText('  '); return; }
-    // mehrere Zeilen ein- oder ausrücken
-    const [start, end] = currentLineRange();
-    const block = v.slice(start, end);
-    const changed = e.shiftKey ? block.replace(/^ {1,2}/gm, '') : block.replace(/^/gm, '  ');
-    codeEl.setSelectionRange(start, end);
-    insertText(changed);
-    codeEl.setSelectionRange(start, start + changed.length);
-    return;
-  }
-  if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
-    e.preventDefault();
-    const v = codeEl.value;
-    const lineStart = v.lastIndexOf('\n', codeEl.selectionStart - 1) + 1;
-    const line = v.slice(lineStart, codeEl.selectionStart);
-    let indent = /^\s*/.exec(line)[0];
-    if (Clay.opensBlock(line)) indent += '  ';
-    insertText('\n' + indent);
-    return;
-  }
-  if ((e.ctrlKey || e.metaKey) && e.key === '/') {
-    e.preventDefault();
-    const [start, end] = currentLineRange();
-    const block = codeEl.value.slice(start, end);
-    const lines = block.split('\n');
-    const allCommented = lines.every((l) => /^\s*\/\//.test(l) || !l.trim());
-    const changed = lines.map((l) => (!l.trim() ? l : allCommented ? l.replace(/^(\s*)\/\/ ?/, '$1') : l.replace(/^(\s*)/, '$1// '))).join('\n');
-    codeEl.setSelectionRange(start, end);
-    insertText(changed);
-    codeEl.setSelectionRange(start, start + changed.length);
-  }
-});
-
-function lineOffsets(n) {
-  const lines = codeEl.value.split('\n');
-  let start = 0;
-  for (let i = 0; i < n - 1 && i < lines.length; i++) start += lines[i].length + 1;
-  return [start, start + (lines[n - 1] || '').length];
-}
-
-function goToLine(n) {
-  const [start, end] = lineOffsets(n);
-  codeEl.focus({ preventScroll: true });
-  codeEl.setSelectionRange(start, end);
-  const lh = parseFloat(getComputedStyle(codeEl).lineHeight) || 21;
-  codeEl.scrollTop = Math.max(0, (n - 1) * lh - codeEl.clientHeight / 3);
-  syncScroll();
-}
-
-// ============================================================================
-// Auf Objekte klicken
-// ============================================================================
-
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-let downAt = null;
-
-function clearSelection() {
-  if (selectionBox) { scene.remove(selectionBox); selectionBox.dispose(); selectionBox = null; }
-}
-
-renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; spinning = false; updateToggle(); });
-renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || e.button !== 0) return;
-  const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
-  downAt = null;
-  if (moved > 4) return;
-  const r = renderer.domElement.getBoundingClientRect();
-  pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  raycaster.setFromCamera(pointer, camera);
-  const hit = raycaster.intersectObjects(modelRoot.children, true)[0];
-  clearSelection();
-  if (!hit) { selectedLine = null; renderHighlight(); return; }
-  selectionBox = new THREE.BoxHelper(hit.object, 0xffc27a);
-  scene.add(selectionBox);
-  selectedLine = hit.object.userData.line;
-  renderHighlight();
-  goToLine(selectedLine);
-});
-
-// ============================================================================
-// Dateien und Export
-// ============================================================================
-
-function fileBase() {
-  return ($('title').value.trim() || 'modell').replace(/[\\/:*?"<>|]+/g, '_');
-}
-
-function download(blob, name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-
-function flash(msg) {
-  statusEl.className = 'ok';
-  statusEl.textContent = msg;
-  setTimeout(() => { if (!errorLine) { statusEl.textContent = 'Alles gut'; } }, 2500);
-}
-
-function saveClay() {
-  download(new Blob([codeEl.value], { type: 'text/plain' }), fileBase() + '.clay');
-  flash('Gespeichert als ' + fileBase() + '.clay');
-}
-
-function exportModel(kind) {
-  if (!modelRoot.children.length && kind !== 'png') { flash('Das Modell ist leer.'); return; }
-  const spin = modelRoot.rotation.y;
-  modelRoot.rotation.y = 0;
-  modelRoot.updateMatrixWorld(true);
-  try {
-    if (kind === 'stl') {
-      // 3D-Drucker erwarten "Z nach oben"
-      const wrapper = new THREE.Group();
-      wrapper.rotation.x = Math.PI / 2;
-      wrapper.add(modelRoot.clone());
-      wrapper.updateMatrixWorld(true);
-      const data = new STLExporter().parse(wrapper, { binary: true });
-      download(new Blob([data], { type: 'model/stl' }), fileBase() + '.stl');
-    } else if (kind === 'obj') {
-      download(new Blob([new OBJExporter().parse(modelRoot)], { type: 'text/plain' }), fileBase() + '.obj');
-    } else if (kind === 'glb') {
-      new GLTFExporter().parse(modelRoot,
-        (glb) => download(new Blob([glb], { type: 'model/gltf-binary' }), fileBase() + '.glb'),
-        (err) => flash('GLB-Export fehlgeschlagen: ' + err.message),
-        { binary: true });
-    } else if (kind === 'png') {
-      clearSelection();
-      renderer.render(scene, camera);
-      renderer.domElement.toBlob((b) => download(b, fileBase() + '.png'));
-    }
-    flash('Exportiert: ' + fileBase() + '.' + kind);
-  } finally {
-    modelRoot.rotation.y = spin;
-  }
-}
-
-document.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('click', () => {
-  $('export-menu').open = false;
-  exportModel(b.dataset.export);
-}));
-document.addEventListener('click', (e) => {
-  if (!$('export-menu').contains(e.target)) $('export-menu').open = false;
-});
-
-function setCode(src, fit = true) {
-  codeEl.value = src;
-  codeEl.scrollTop = 0;
-  selectedLine = null;
-  renderHighlight();
-  if (rebuild() && fit) fitView();
-}
-
-function isUnchanged() {
-  const v = codeEl.value.trim();
-  return !v || Object.values(CLAY_EXAMPLES).some((ex) => ex.trim() === v);
-}
-
-const exSelect = $('examples');
-for (const name of Object.keys(CLAY_EXAMPLES)) exSelect.add(new Option(name, name));
-exSelect.addEventListener('change', () => {
-  const name = exSelect.value;
-  exSelect.value = '';
-  if (!name) return;
-  if (!isUnchanged() && !confirm('Deinen aktuellen Code durch das Beispiel ersetzen?\n(Tipp: vorher speichern)')) return;
-  $('title').value = name;
-  localStorage.setItem(TITLE_KEY, name);
-  setCode(CLAY_EXAMPLES[name]);
-});
-
-$('btn-new').addEventListener('click', () => {
-  if (!isUnchanged() && !confirm('Neues Modell anfangen? Dein aktueller Code wird ersetzt.')) return;
-  $('title').value = 'Mein Modell';
-  setCode('// Mein Modell\n\ncube size 1 at 0 0.5 0\n');
-  codeEl.focus();
-});
-
-$('btn-open').addEventListener('click', () => $('file-input').click());
-$('file-input').addEventListener('change', async (e) => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  $('title').value = f.name.replace(/\.(clay|txt)$/i, '');
-  setCode(await f.text());
-});
-$('btn-save').addEventListener('click', saveClay);
-$('title').addEventListener('input', () => localStorage.setItem(TITLE_KEY, $('title').value));
-
-// Datei auf das Fenster ziehen = öffnen
-window.addEventListener('dragover', (e) => e.preventDefault());
-window.addEventListener('drop', async (e) => {
-  e.preventDefault();
-  const f = e.dataTransfer.files[0];
-  if (f) { $('title').value = f.name.replace(/\.(clay|txt)$/i, ''); setCode(await f.text()); }
-});
-
-// ============================================================================
-// Knöpfe und Tastatur
-// ============================================================================
-
-function updateToggle() {
-  $('btn-grid').classList.toggle('active', grid.visible);
-  $('btn-spin').classList.toggle('active', spinning);
-}
-$('btn-fit').addEventListener('click', fitView);
-$('btn-grid').addEventListener('click', () => { grid.visible = !grid.visible; updateToggle(); });
-$('btn-spin').addEventListener('click', () => { spinning = !spinning; if (!spinning) modelRoot.rotation.y = 0; updateToggle(); });
-$('btn-help').addEventListener('click', () => { $('help').classList.toggle('open'); $('btn-help').classList.toggle('active'); });
-$('help-close').addEventListener('click', () => { $('help').classList.remove('open'); $('btn-help').classList.remove('active'); });
-
-window.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveClay(); }
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); fitView(); }
-});
-
-// Trennlinie zwischen Code und 3D verschieben
-const divider = $('divider');
-divider.addEventListener('pointerdown', (e) => {
-  divider.setPointerCapture(e.pointerId);
-  divider.classList.add('dragging');
-  const move = (ev) => {
-    const pct = Math.min(75, Math.max(20, (ev.clientX / window.innerWidth) * 100));
-    $('left').style.width = pct + '%';
-  };
-  const up = () => {
-    divider.classList.remove('dragging');
-    divider.removeEventListener('pointermove', move);
-    divider.removeEventListener('pointerup', up);
-  };
-  divider.addEventListener('pointermove', move);
-  divider.addEventListener('pointerup', up);
-});
-
-// ============================================================================
-// Start
-// ============================================================================
-
-$('title').value = localStorage.getItem(TITLE_KEY) || 'Mein Modell';
-updateToggle();
-resize();
-setCode(localStorage.getItem(STORAGE_KEY) ?? CLAY_EXAMPLES['Start']);
-</script>
+<script src="app.bundle.js"></script>
 </body>
 </html>

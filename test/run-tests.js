@@ -17,7 +17,7 @@ function expectError(src, line, part) {
   }
   throw new Error('kein Fehler bei: ' + src);
 }
-const count = (nodes) => nodes.reduce((n, x) => n + (x.type === 'group' ? count(x.children) : 1), 0);
+const count = (nodes) => nodes.reduce((n, x) => n + (x.children ? count(x.children) : 1), 0);
 
 console.log('Beispiele:');
 for (const [name, src] of Object.entries(EXAMPLES)) {
@@ -69,7 +69,52 @@ check('Kommentare und Hex-Farben', () => {
   assert(r.nodes[0].color === '#abc', r.nodes[0].color);
 });
 
+console.log('Komplexe Werkzeuge:');
+check('subtract mit Kindern', () => {
+  const [n] = Clay.run('subtract\n  cube size 2\n  sphere\nend').nodes;
+  assert(n.type === 'csg' && n.op === 'subtract' && n.children.length === 2 && !n.override, JSON.stringify(n));
+});
+check('Farbe am csg-Block färbt alles', () => {
+  const [n] = Clay.run('union color red material metal\n  cube\nend').nodes;
+  assert(n.override && n.override.color === 'red' && n.override.material === 'metal', JSON.stringify(n.override));
+});
+check('mirror x z', () => {
+  const [n] = Clay.run('mirror x z\n  cube at 1 0 1\nend').nodes;
+  assert(n.type === 'mirror' && n.axes.join() === 'true,false,true', JSON.stringify(n.axes));
+});
+check('lathe mit berechneten Punkten', () => {
+  const [n] = Clay.run('lathe\n  repeat 5 as i\n    point (1 + i) i\n  end\nend').nodes;
+  assert(n.shape === 'lathe' && n.points.length === 5 && n.points[4].join() === '5,4', JSON.stringify(n.points));
+});
+check('Punkte aus eigenem Befehl', () => {
+  const [n] = Clay.run('define dreieck s\n  point 0 0\n  point s 0\n  point 0 s\nend\nextrude depth 1\n  dreieck 2\nend').nodes;
+  assert(n.points.length === 3 && n.points[1][0] === 2, JSON.stringify(n.points));
+});
+check('pipe mit 3D-Punkten', () => {
+  const [n] = Clay.run('pipe radius 0.2\n  point 0 0 0\n  point 1 1 1\nend').nodes;
+  assert(n.dims.radius === 0.2 && n.points.length === 2, 'falsch');
+});
+check('text mit Variable', () => {
+  const [n] = Clay.run('let name = "Max"\ntext (name + "!") size 2').nodes;
+  assert(n.text === 'Max!' && n.dims.size === 2, JSON.stringify(n));
+});
+check('runde Kanten werden begrenzt', () => {
+  const [n] = Clay.run('cube size 1 round 5').nodes;
+  assert(n.dims.round < 0.5, String(n.dims.round));
+});
+check('deutsche Wörter', () => {
+  const r = Clay.run('minus\n  würfel größe 2 rund 0.2\n  kugel\nende\nspiegle x\n  kugel bei 1 0 0\nende\ndrehform\n  punkt 0 0\n  punkt 1 1\nende');
+  assert(r.nodes.map((n) => n.type).join() === 'csg,mirror,shape', 'falsch');
+});
+
 console.log('Fehlermeldungen:');
+check('subtract mit nur einer Form', () => expectError('subtract\n  cube\nend', 1, 'mindestens 2'));
+check('Form innerhalb von lathe', () => expectError('lathe\n  point 0 0\n  cube\nend', 3, 'point'));
+check('point außerhalb', () => expectError('point 1 2', 1, 'lathe'));
+check('falsche Anzahl Werte bei point', () => expectError('pipe\n  point 1 2\nend', 2, 'x y z'));
+check('zu wenige Punkte', () => expectError('extrude\n  point 0 0\n  point 1 0\nend', 1, 'mindestens 3'));
+check('mirror ohne Achse', () => expectError('mirror\n  cube\nend', 1, 'mirror x'));
+check('text ohne Inhalt', () => expectError('text size 2', 1, 'Welcher Text'));
 check('Tippfehler im Befehl', () => expectError('cube\nsphre radius 1', 2, 'sphere'));
 check('fehlendes end', () => expectError('repeat 3\n  cube', 1, 'end'));
 check('end zu viel', () => expectError('cube\nend', 2));
