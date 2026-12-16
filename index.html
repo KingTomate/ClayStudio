@@ -235,6 +235,29 @@ tower            // h=3, gray
 tower 5 "red"</pre>
       <p>Also: <code>if(condition, a, b)</code>, <code>lerp(a, b, t)</code>, <code>clamp(x, a, b)</code>, <code>noise(x, y)</code> (smooth noise for landscapes), <code>atan2</code>.</p>
 
+      <h3>Figures &amp; details</h3>
+      <pre>smooth 0.15                     // parts melt together
+  sphere radius 0.5 at 0 1.6 0 name head
+  capsule radius 0.35 height 1.2 at 0 0.9 0
+  joint shoulder at 0.4 1.3 0     // turns around "at"
+    capsule radius 0.1 height 0.6 at 0 -0.3 0
+  end
+end
+pose shoulder rotate 0 0 40
+
+sphere radius 0.06 on head at 0.2 1.7 1     // onto the surface
+cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
+      <table>
+        <tr><td>name "x"</td><td>Name a part (for <code>on</code>, <code>surface()</code>, zoomed screenshots)</td></tr>
+        <tr><td>on x · offset d</td><td>Snap onto the surface of part x, d in front of it</td></tr>
+        <tr><td>aim x y z · aim out</td><td>Point the up axis in a direction / away from the surface</td></tr>
+        <tr><td>vec(x, y, z)</td><td>Vectors: <code>at (shoulder + vec(0, -0.3, 0))</code>, <code>length normalize dot cross</code></td></tr>
+        <tr><td>loft … end</td><td>Skin over <code>ellipse w d</code>, <code>rect w d</code>, <code>section</code> … <code>end</code> (clothing), <code>caps 0</code> = open</td></tr>
+        <tr><td>pipe profile w t</td><td>Flat strap; <code>facing x y z</code>; <code>point x y z r</code> = radius per point</td></tr>
+        <tr><td>bend / twist / taper</td><td>Block that bends, twists or narrows along y</td></tr>
+        <tr><td>text … align left</td><td>Text is centered on <code>at</code> unless aligned</td></tr>
+      </table>
+
       <h3>Like Blender</h3>
       <table>
         <tr><td>Click</td><td>Select an object (Alt+click: whole group)</td></tr>

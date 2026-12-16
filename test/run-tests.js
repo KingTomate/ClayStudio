@@ -145,6 +145,57 @@ check('noise, range, len, pick', () => {
   assert(c.dims.width === 5 && c.position[0] > 0 && c.position[0] < 1 && c.color === 'red', JSON.stringify(c));
 });
 
+console.log('Figures and details (3.2):');
+const near = (a, b, eps = 1e-3) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < eps);
+check('vectors: math and as property values', () => {
+  const [n] = Clay.run('let s = vec(1, 2, 3)\ncube at (s + vec(0, 1, 0) * 2) scale (s / 2)').nodes;
+  assert(near(n.position, [1, 4, 3]) && near(n.scale, [0.5, 1, 1.5]), JSON.stringify(n));
+});
+check('vector functions', () => {
+  const r = Clay.run('let a = cross(vec(1, 0, 0), vec(0, 1, 0))\nlet b = normalize(vec(3, 0, 4))\nsphere radius (length(vec(3, 4, 0)) + dot(a, b))');
+  assert(Math.abs(r.nodes[0].dims.radius - 5.8) < 1e-9, r.nodes[0].dims.radius);
+});
+check('name and on: placed on the surface', () => {
+  const r = Clay.run('sphere radius 1 at 0 2 0 name head\ncube size 0.1 on head at 0 2 5 offset 0.1');
+  assert(r.nodes[0].label === 'head' && near(r.nodes[1].position, [0, 2, 1.1]), JSON.stringify(r.nodes[1].position));
+});
+check('on works through rotated groups', () => {
+  const r = Clay.run('group at 1 0 0 rotate 0 90 0\n  sphere radius 1 name "head"\nend\ncube on "head" at 1 0 5');
+  assert(near(r.nodes[1].position, [1, 0, 1]), JSON.stringify(r.nodes[1].position));
+});
+check('aim out points the up axis away from the surface', () => {
+  const r = Clay.run('sphere radius 1 name ball\ncone on ball at 5 0 0 aim out');
+  assert(near(r.nodes[1].position, [1, 0, 0]) && near(r.nodes[1].rotation, [0, 0, -90]), JSON.stringify(r.nodes[1]));
+});
+check('surface() and surface_normal()', () => {
+  const r = Clay.run('box width 2 height 2 depth 2 at 0 1 0 name b\nlet p = surface("b", vec(1, 0, 0))\nlet n = surface_normal("b", vec(0, 1, 0))\nsphere at p scale (n + 1)');
+  assert(near(r.nodes[1].position, [1, 1, 0]) && near(r.nodes[1].scale, [1, 2, 1]), JSON.stringify(r.nodes[1]));
+});
+check('joint with pose before and after', () => {
+  const a = Clay.run('joint elbow at 0 1 0\n  cube\nend\npose elbow rotate -80 0 0').nodes[0];
+  const b = Clay.run('pose knee rotate 0 0 20\njoint knee at 0 1 0 rotate 0 0 10\n  cube\nend').nodes[0];
+  assert(a.joint === 'elbow' && near(a.rotation, [-80, 0, 0]) && near(b.rotation, [0, 0, 30]), JSON.stringify([a.rotation, b.rotation]));
+});
+check('smooth, deform and loft blocks', () => {
+  const r = Clay.run('smooth 0.2 detail 40\n  sphere\n  sphere at 0.6 0 0\nend\nbend 30 taper 0.5\n  box height 3\nend\nloft caps 0\n  ellipse 1 0.8\n  rect 1 1 round 0.2 at 0 1 0\nend');
+  const [sm, de, lo] = r.nodes;
+  assert(sm.type === 'smooth' && sm.k === 0.2 && sm.detail === 40, 'smooth');
+  assert(de.type === 'deform' && de.bend === 30 && de.taper === 0.5 && de.twist === 0, 'deform');
+  assert(lo.shape === 'loft' && lo.sections.length === 2 && lo.dims.caps === 0, 'loft');
+});
+check('pipe with radius per point and flat profile', () => {
+  const [n] = Clay.run('pipe profile 0.1 0.01 facing 0 0 1\n  point 0 0 0 radius 0.1\n  point 1 1 0 0.2\n  point 2 0 0\nend').nodes;
+  assert(n.points[0][3] === 0.1 && n.points[1][3] === 0.2 && n.points[2].length === 3 && n.dims.profile[1] === 0.01, JSON.stringify(n));
+});
+check('text align', () => assert(Clay.run('text "Hi" align right').nodes[0].dims.align === 'right', 'align'));
+check('editor does not overwrite rotate with aim', () => {
+  assert(!Clay.lineProp.editable('cone on head at 1 2 3 aim out', 'rotate') && !Clay.lineProp.editable('cone on head at 1 2 3', 'at'), 'editable');
+});
+check('unknown part name', () => expectError('cube on nose', 1, 'no part named "nose"'));
+check('loft needs two sections', () => expectError('loft\n  ellipse 1 1\nend', 1, 'at least 2 sections'));
+check('ellipse outside loft', () => expectError('ellipse 1 1', 1, 'only works inside "loft"'));
+check('aim out without on', () => expectError('cone aim out', 1, 'together with "on"'));
+
 console.log('Templates (Shift+A):');
 for (const t of require('../templates.js')) {
   check(t.name, () => {

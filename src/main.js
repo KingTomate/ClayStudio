@@ -2096,6 +2096,8 @@ function canvasToPng(maxW) {
   return c.toDataURL('image/png').split(',')[1];
 }
 
+const isInside = (o, root) => { for (let a = o; a; a = a.parent) if (a === root) return true; return false; };
+
 async function screenshots(p) {
   const views = (Array.isArray(p.views) && p.views.length ? p.views : [p.view || 'iso']).slice(0, 6);
   const saved = {
@@ -2112,24 +2114,43 @@ async function screenshots(p) {
   // Zoom in on named parts (focus) or on a spot (center + radius)
   let focusBox = null;
   const hidden = [];
+  const temps = [];
   if (p.focus) {
     const names = (Array.isArray(p.focus) ? p.focus : [p.focus]).map((x) => String(x).toLowerCase());
+    // Find named parts in the code's tree – also inside smooth, subtract or deform,
+    // where they are not separate objects in the 3D view
     const found = [];
-    modelRoot.traverse((o) => {
-      const n = o.userData.node;
-      if (n && o.userData.path != null && (names.includes(String(n.label || '').toLowerCase()) || names.includes(o.userData.path))) found.push(o);
+    const known = new Set();
+    const walk = (list, parentMat, prefix) => list.forEach((n, i) => {
+      const path = prefix == null ? String(i) : `${prefix}/${i}`;
+      const m = parentMat.clone().multiply(new THREE.Matrix4().compose(
+        new THREE.Vector3(...n.position),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(n.rotation[0] * DEG, n.rotation[1] * DEG, n.rotation[2] * DEG)),
+        new THREE.Vector3(...n.scale.map((v) => (v === 0 ? 1e-4 : v)))));
+      if (n.label) known.add(n.label);
+      if (names.includes(String(n.label || '').toLowerCase()) || names.includes(path)) found.push({ n, parentMat });
+      if (n.children) walk(n.children, m, path);
     });
+    if (lastResult) walk(lastResult.nodes, new THREE.Matrix4(), null);
     if (!found.length) {
-      const known = [];
-      modelRoot.traverse((o) => { const n = o.userData.node; if (n && n.label && o.userData.path != null) known.push(n.label); });
-      throw new Error(`No part named "${names.join('", "')}". Give it a name with  name "...". ${known.length ? 'Named parts: ' + [...new Set(known)].join(', ') : 'There are no named parts yet.'}`);
+      throw new Error(`No part named "${names.join('", "')}". Give it a name with  name "...". ${known.size ? 'Named parts: ' + [...known].join(', ') : 'There are no named parts yet.'}`);
     }
     focusBox = new THREE.Box3();
-    found.forEach((o) => focusBox.union(visibleBox(o)));
+    for (const { n, parentMat } of found) {
+      const holder = new THREE.Group();
+      holder.matrixAutoUpdate = false;
+      holder.matrix.copy(parentMat);
+      holder.add(buildNode(n, null));
+      modelRoot.add(holder);
+      holder.updateMatrixWorld(true);
+      focusBox.union(new THREE.Box3().setFromObject(holder));
+      temps.push(holder);
+    }
     if (p.isolate) {
-      const keep = new Set();
-      found.forEach((o) => { o.traverse((c) => keep.add(c)); for (let a = o; a; a = a.parent) keep.add(a); });
-      modelRoot.traverse((o) => { if (o.isMesh && !keep.has(o) && o.visible) { o.visible = false; hidden.push(o); } });
+      // Show only the named parts (as separate copies)
+      modelRoot.traverse((o) => { if (o.isMesh && o.visible && !temps.some((t) => isInside(o, t))) { o.visible = false; hidden.push(o); } });
+    } else {
+      temps.forEach((t) => { t.visible = false; });
     }
   } else if (Array.isArray(p.center) && p.center.length === 3) {
     const r = Math.max(0.001, Number(p.radius) || 1);
@@ -2160,6 +2181,7 @@ async function screenshots(p) {
     if (selectionBox) selectionBox.visible = true;
     modelRoot.rotation.y = saved.spin;
     hidden.forEach((o) => { o.visible = true; });
+    temps.forEach((t) => { modelRoot.remove(t); disposeTree(t); });
     setShading(saved.shading);
     document.querySelectorAll('#view-seg button').forEach((b) => b.classList.remove('on'));
   }

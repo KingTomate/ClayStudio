@@ -4,6 +4,8 @@
 
 ClayStudio is a 3D app for Windows (and the browser). On the left you write code in the **Clay** language, and in the middle your 3D model appears instantly. Just like in **Blender**, you can also move, rotate and scale objects with the mouse, and the code updates with it. Export finished models as STL (3D printing), OBJ or GLB (Blender, Roblox, web).
 
+**New in 3.2:** tools for figures and organic models – `smooth` (parts melt together), `joint` + `pose` (bendable limbs), `name` + `on` + `aim out` (place details on surfaces), vectors, `loft` (clothing), flat pipes with changing thickness, `bend`/`twist`/`taper`, and zoomed screenshots for Claude.
+
 **New in 3.1:** the whole app is now in English (menus, help, error messages, examples).
 
 **New in 3.0:** a Blender-style interface (scene tree, properties, G/R/S, Shift+A …), **Claude can build models directly via MCP**, `array`, lists, custom functions, `noise`, and a loading screen.
@@ -23,8 +25,8 @@ Under **[Releases](../../releases)** there are two files:
 
 | File | What |
 |---|---|
-| `ClayStudio-Setup-3.1.0.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
-| `ClayStudio-3.1.0-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
+| `ClayStudio-Setup-3.2.0.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
+| `ClayStudio-3.2.0-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
 
 On first launch Windows may show "Windows protected your PC" because the app isn't signed. Click **More info → Run anyway**.
 
@@ -50,7 +52,7 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - Clicking an object in the 3D view jumps to its line of code
 - 6 materials: normal, matte, shiny, metal, glass, glow
 - Menu with Save, Save As, Open, Export
-- 18 examples: Ferris wheel, island, die, mug, vase, chess pieces, spaceship, star, castle, robot …
+- 19 examples: figure, Ferris wheel, island, die, mug, vase, chess pieces, spaceship, star, castle, robot …
 - English or German: `cube size 2 at 0 1 0` = `würfel größe 2 bei 0 1 0`
 
 ## Connect Claude (MCP)
@@ -97,6 +99,10 @@ The full guide is in **[LANGUAGE.md](LANGUAGE.md)**. Inside the app there's also
 | Copies | `array 8 rotate 45` … `end` |
 | List | `let c = ["red", "gold"]`, then `color c[i]` |
 | Function | `fn wave(x) = sin(x * 30) + 1` |
+| Soft blend | `smooth 0.1` … `end` |
+| Joint | `joint elbow at 0 1 0` … `end`, then `pose elbow rotate -80 0 0` |
+| On a surface | `sphere name head`, then `cone on head at 0 2 1 aim out` |
+| Clothing | `loft` with `ellipse 0.6 0.4 at 0 1 0` … `end` |
 
 ## Keyboard
 

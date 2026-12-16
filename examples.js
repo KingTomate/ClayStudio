@@ -383,6 +383,70 @@ end
 plane width 26 depth 26 at 0 0.15 0 color deepskyblue opacity 0.7 material shiny
 `,
 
+    'Figure': `// A figure: smooth blends the body, joints + pose bend the limbs,
+// "on" puts eyes, mouth and hair onto the head, loft makes the skirt
+seed 3
+smooth 0.12
+  sphere radius 0.42 at 0 2.05 0 color peachpuff name head
+  capsule radius 0.13 height 0.4 at 0 1.62 0 color peachpuff               // neck
+  capsule radius 0.3 height 0.9 at 0 1.15 0 scale 1.15 1 0.8 color teal   // body
+  repeat side in [-1, 1]
+    joint (if(side < 0, "left", "right") + "_shoulder") at (side * 0.33) 1.42 0
+      capsule radius 0.09 height 0.5 at 0 -0.22 0 color teal
+      joint (if(side < 0, "left", "right") + "_elbow") at 0 -0.45 0
+        capsule radius 0.08 height 0.5 at 0 -0.22 0 color peachpuff
+      end
+    end
+    joint (if(side < 0, "left", "right") + "_hip") at (side * 0.15) 0.8 0
+      capsule radius 0.11 height 0.85 at 0 -0.38 0 color peachpuff
+    end
+  end
+end
+
+pose left_shoulder rotate 0 0 -25
+pose right_shoulder rotate 0 0 140
+pose right_elbow rotate 0 0 25
+pose left_hip rotate 8 0 -4
+pose right_hip rotate -8 0 4
+
+// Face
+repeat side in [-1, 1]
+  sphere radius 0.05 on head at (side * 0.14) 2.15 1 color #222 material shiny
+  sphere radius 0.045 on head at (side * 0.25) 1.98 1 scale 1 0.6 0.4 color lightpink   // cheeks
+end
+torus radius 0.055 tube 0.014 on head at 0 1.88 1 aim out scale 1.4 1 0.5 color crimson   // mouth
+sphere radius 0.04 on head at 0 2.03 1 offset 0.01 color salmon                          // nose
+
+// Hair: cones on the top and back of the head, pointing outwards
+repeat 70 as i
+  let a = random(0, 360)
+  let e = random(10, 85)
+  if not (sin(a) > 0.1 and e < 60)
+    cone radius 0.06 height (random(0.15, 0.25)) on head at (cos(a) * cos(e)) (2.05 + sin(e)) (sin(a) * cos(e)) aim out color saddlebrown
+  end
+end
+
+// Skirt with folds, open at the bottom
+loft caps 0 color gold material matte
+  ellipse 0.62 0.48 at 0 0.95 0
+  section at 0 0.45 0
+    repeat 40 as i
+      let r = 0.42 + sin(i * 72) * 0.025
+      point (cos(i * 9) * r) (sin(i * 9) * r * 0.85)
+    end
+  end
+end
+
+// Belt: a flat strap around the waist
+pipe profile 0.07 0.02 color #333
+  repeat 33 as i
+    point (cos(i * 11.25) * 0.33) 0.98 (sin(i * 11.25) * 0.26)
+  end
+end
+
+plane size 4 color lightgray material matte
+`,
+
     'German': `// Clay also understands German keywords!
 farbe rot
 würfel größe 2 bei 0 1 0

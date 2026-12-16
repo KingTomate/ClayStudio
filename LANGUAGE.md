@@ -36,7 +36,9 @@ A line with a shape creates an object. Without properties it has its default siz
 
 Cubes and boxes can have **rounded edges**: `cube size 2 round 0.2`.
 
-For text, the content comes right after `text`. Variables work too: `text (name + "!") size 1`.
+For text, the content comes right after `text`. Variables work too: `text (title + "!") size 1`. Text is **centered** on `at` (horizontally and vertically). `align left` makes the text start at `at`, `align right` makes it end there.
+
+For a `capsule`, `height` is the **total** height including the round ends (so it is at least 2 × `radius`). For `cylinder` and `cone`, `at` is the middle of the height, not the bottom.
 
 `size` works for every shape: for spheres it is the diameter, for cylinders the diameter and height.
 
@@ -285,7 +287,7 @@ The outline lies in the x-y plane; the thickness goes forwards and backwards. Wi
 
 ### `pipe` – tube along a curve
 
-A tube with a `radius` that runs smoothly through all points (`point x y z`). For cables, hoses, roller coasters, handles.
+A tube with a `radius` that runs smoothly through all points (`point x y z`). For cables, hoses, roller coasters, handles. Pipes can also get thinner and thicker or be flat – see section 13.
 
 ```clay
 pipe radius 0.1
@@ -419,7 +421,178 @@ repeat x from -8 to 8
 end
 ```
 
-## 13. German keywords
+## 13. Figures, clothing and details
+
+These tools help with characters, animals and other organic models.
+
+### `name` – give parts a name
+
+Any shape or block can get a name with `name`. Other lines can then refer to it (`on`, `surface()`), and Claude can zoom in on it with a screenshot.
+
+```clay
+sphere radius 0.5 at 0 1.6 0 name head
+cylinder radius 0.1 height 0.4 at 0 1.2 0 name "neck"
+```
+
+A name can be a word, a text in quotes, or math in parentheses: `name (side + "_hand")`.
+
+### `smooth` – blend parts softly
+
+Everything inside `smooth` melts together like clay. The number says how soft the transition is (in model units). No more hard seams at knees, shoulders or the chin.
+
+```clay
+smooth 0.15
+  sphere radius 0.5 at 0 1.6 0 color peachpuff     // head
+  capsule radius 0.35 height 1.2 at 0 0.9 0 color steelblue
+  capsule radius 0.12 height 0.8 at 0.45 1 0 rotate 0 0 30 color peachpuff
+end
+```
+
+- The colors blend too. `smooth 0.1 color red` paints everything the same.
+- `detail 120` makes the surface finer (default 72, at most 200). Higher is slower.
+- Anything works inside: groups, `repeat`, `define`, joints, `subtract` …
+- A `smooth` block counts as one object: you move it in the code, not with the mouse.
+
+### `joint` and `pose` – limbs that bend
+
+A `joint` is a group that turns around its `at` point (the pivot). Build the arm hanging down from the shoulder, then set the angle with `pose`:
+
+```clay
+joint shoulder at 0.4 1.3 0
+  capsule radius 0.1 height 0.6 at 0 -0.3 0          // upper arm
+  joint elbow at 0 -0.6 0
+    capsule radius 0.09 height 0.6 at 0 -0.3 0       // forearm
+  end
+end
+
+pose shoulder rotate 0 0 40
+pose elbow rotate -70 0 0
+```
+
+- `pose` may come before or after the joint. It turns the joint on top of its own `rotate`.
+- Joints can sit inside each other; the inner one moves along with the outer one.
+- If several joints have the same name (e.g. from a `define` used twice), the pose applies to all of them. Use names like `(side + "_elbow")` to tell them apart.
+
+### `on`, `offset` and `aim` – placing on surfaces
+
+`on` moves a part onto the closest point of the surface of a named part. You only give a rough position with `at`:
+
+```clay
+sphere radius 0.5 at 0 1.6 0 name head
+sphere radius 0.06 on head at 0.17 1.7 1 color black          // eyes: "somewhere in front"
+sphere radius 0.06 on head at -0.17 1.7 1 color black
+box width 0.04 height 0.3 depth 0.02 on head at 0 1.3 1 offset 0.01   // a bit in front of the surface
+```
+
+`aim x y z` turns a part so its **up axis** (y – the height of cylinders, cones and capsules) points in that direction. `aim out` points it away from the surface – for hair, spikes, horns or buttons:
+
+```clay
+repeat 16 as i
+  cone radius 0.06 height 0.25 on head at (cos(i * 22.5)) 2.2 (sin(i * 22.5)) aim out color saddlebrown
+end
+```
+
+- `on` also finds parts inside groups, joints and `smooth`, and works across rotated groups.
+- The named part must come **before** the line that uses it.
+- With `aim`, an extra `rotate` turns the part around itself first (e.g. `rotate 45` spins it around its own axis).
+
+### Vectors
+
+`vec(x, y, z)` holds three numbers at once. `+ - * /` work value by value, and a vector can be used anywhere 3 numbers are needed:
+
+```clay
+let shoulder = vec(0.4, 1.3, 0)
+let down = vec(0, -0.3, 0)
+sphere radius 0.12 at shoulder
+sphere radius 0.1 at (shoulder + down * 2)
+cylinder radius 0.05 height 1 at shoulder aim (down + vec(0.2, 0, 0))
+```
+
+| Function | Meaning |
+|---|---|
+| `vec(x, y, z)` | A vector (also `vec(x, y)`) |
+| `v[0] v[1] v[2]` | Its x, y and z value |
+| `length(v)` | Length |
+| `normalize(v)` | Same direction, length 1 |
+| `dot(a, b)`, `cross(a, b)` | Dot and cross product |
+| `surface("head", v)` | The point on the surface of "head" in direction `v` from its center |
+| `surface_normal("head", v)` | The direction straight out of the surface there |
+
+### `loft` – a skin over cross-sections (clothing)
+
+A `loft` stretches a smooth skin over several outlines stacked on top of each other – for shirts, trousers, skirts, sleeves, bottles and boats. The outlines lie flat (x z) and can be:
+
+- `ellipse width depth` (an oval)
+- `rect width depth round r` (a rectangle, optionally rounded)
+- `section … end` with your own `point x z` lines – for folds, collars or any shape
+
+```clay
+// A skirt with folds, open at the bottom and top
+loft caps 0 color crimson
+  section at 0 0 0
+    repeat 48 as i
+      let r = 0.75 + sin(i * 90) * 0.04      // folds
+      point (cos(i * 7.5) * r) (sin(i * 7.5) * r)
+    end
+  end
+  ellipse 0.9 0.7 at 0 0.4 0
+  ellipse 0.7 0.5 at 0 0.8 0
+end
+```
+
+- Each outline can have its own `at`, `rotate` and `scale`. Tilted outlines make bent sleeves.
+- `caps 0` leaves the ends open; by default they are closed.
+- `segments 64` sets how many points go around (default 48).
+- With 3 or more outlines, the skin runs smoothly through them.
+
+### Pipes with changing thickness and flat straps
+
+A 4th value on a `point` sets the radius there (or write `radius`): the pipe gets thicker or thinner in between.
+
+```clay
+pipe radius 0.05 color green          // a tail that gets thin
+  point 0 1 0 0.12
+  point 0.5 1.3 0.2 radius 0.08
+  point 1 1.2 0.5 0.02
+end
+```
+
+`profile width thickness` makes the pipe flat, like a strap or a belt. `facing x y z` says where its flat side points to (e.g. away from the body). With a profile, the 4th value of a point is the width there.
+
+```clay
+pipe profile 0.08 0.015 facing 0 0 1 color sienna    // backpack strap
+  point 0.15 1.4 0.3
+  point 0.17 1.1 0.36
+  point 0.15 0.8 0.3
+end
+```
+
+### `bend`, `twist` and `taper` – deforming
+
+These bend, twist or narrow everything inside the block along its height (y), from the bottom up.
+
+```clay
+bend 60                          // bends to the side (+x), in degrees
+  box width 0.3 height 3 depth 0.3 at 0 1.5 0
+end
+
+twist 90 taper 0.3               // twists and gets narrower at the top: a horn or a drill
+  box width 0.6 height 2 depth 0.6 at 0 1 0
+end
+```
+
+They can be combined: `deform bend 30 twist 45 taper 0.5 … end`. Negative values bend and twist the other way.
+
+### Zoomed screenshots for Claude
+
+Claude's `screenshot` tool can zoom in on named parts (`focus: "head"`, also a list), hide everything else (`isolate`), or show a spot (`center` + `radius`). So small details like eyes, lips or a logo can be checked properly.
+
+### Not possible yet
+
+- **Textures and printed pictures** (decals): patterns and logos still have to be built from shapes (e.g. `text` or `extrude` with a small `depth`, placed with `on`).
+- **Real cloth simulation**: hanging fabric has to be shaped by hand with `loft` and `section`.
+
+## 14. German keywords
 
 Clay also understands German. Both can be mixed freely.
 
@@ -437,15 +610,18 @@ Clay also understands German. Both can be mixed freely.
 | `lathe extrude pipe point` | `drehform profil rohr punkt` |
 | `text round` | `schrift rund` |
 | `array fn from to step` | `reihe funktion von bis schritt` |
+| `joint pose smooth` | `gelenk pose weich` |
+| `bend twist taper section rect` | `biege verdrehe verjüngen querschnitt rechteck` |
+| `on offset aim align` | `auf abstand ziel ausrichtung` |
 | `and or not` | `und oder nicht` |
 
-## 14. Limits
+## 15. Limits
 
 - At most 20,000 shapes per model
 - `repeat` at most 100,000 times
 - Variables can't have the same name as a command (`cube`, `repeat`, `ring`, nor German ones like `farbe` or `höhe` …)
 
-## 15. Error messages
+## 16. Error messages
 
 Clay tells you which line is wrong and makes suggestions:
 
@@ -457,7 +633,7 @@ Line 1: The "repeat" in line 1 is missing its "end".
 
 While there is an error in the code, ClayStudio keeps showing the last working model.
 
-## 16. Building with the mouse (like Blender)
+## 17. Building with the mouse (like Blender)
 
 You don't have to type everything. In the 3D view:
 
