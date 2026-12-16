@@ -124,72 +124,12 @@ ipcMain.on('app-ready', () => {
   rendererReady = true;
   writeBridgeFile();
   showMain();
-  // Look for a new version a few seconds after start (silently)
-  setTimeout(() => checkForUpdate(false), 4000);
 });
 
-// --- Updates ----------------------------------------------------------------
-// Asks GitHub for the newest *published* release. Drafts and pre-releases are
-// ignored, so a new version only shows up in the app once its release is published.
-
-const UPDATE_REPO = 'KingTomate/ClayStudio';
-let update = null; // { version, url, notes } when a newer version exists
-
-function compareVersions(a, b) {
-  const pa = String(a).replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-  const pb = String(b).replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] || 0) - (pb[i] || 0);
-    if (d) return d > 0 ? 1 : -1;
-  }
-  return 0;
-}
-
-async function fetchLatestRelease() {
-  const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ClayStudio-update-check' },
-    signal: AbortSignal.timeout(10000),
-  });
-  if (res.status === 404) throw new Error('No published version found on GitHub.');
-  if (!res.ok) throw new Error(`GitHub answered with status ${res.status}.`);
-  const data = await res.json();
-  if (!data || !data.tag_name || data.draft || data.prerelease) throw new Error('No published version found on GitHub.');
-  return data;
-}
-
-async function checkForUpdate(manual) {
-  try {
-    const rel = await fetchLatestRelease();
-    const version = rel.tag_name.replace(/^v/i, '');
-    if (compareVersions(version, app.getVersion()) > 0) {
-      const url = /^https:\/\/github\.com\//.test(rel.html_url || '') ? rel.html_url : `https://github.com/${UPDATE_REPO}/releases/latest`;
-      update = { version, url, notes: String(rel.body || '').slice(0, 2000) };
-      if (win) win.webContents.send('update-available', update);
-      if (manual) await offerUpdate();
-    } else if (manual && win) {
-      dialog.showMessageBox(win, { title: 'Updates', message: 'ClayStudio is up to date.', detail: `You have the newest version (${app.getVersion()}).` });
-    }
-  } catch (err) {
-    if (manual && win) {
-      dialog.showMessageBox(win, { type: 'warning', title: 'Updates', message: 'Could not check for updates.', detail: String((err && err.message) || err) });
-    }
-  }
-}
-
-async function offerUpdate() {
-  if (!update || !win) return;
-  const { response } = await dialog.showMessageBox(win, {
-    title: 'Update available',
-    message: `ClayStudio ${update.version} is available.`,
-    detail: `You have ${app.getVersion()}. The download page opens in your browser – download the Setup file there and run it. Your models stay where they are.`,
-    buttons: ['Download', 'Later'],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  if (response === 0) shell.openExternal(update.url);
-}
-
-ipcMain.handle('update-download', () => offerUpdate());
+// The version shown to users (can have 4 parts, e.g. 1.0.2.1). The renderer
+// checks GitHub for newer versions itself (see "Versions" in src/main.js).
+let CLAY_VERSION = app.getVersion();
+try { const p = require('../package.json'); CLAY_VERSION = p.clayVersion || CLAY_VERSION; } catch { /* keep app version */ }
 
 const send = (action) => () => win && win.webContents.send('menu', action);
 
@@ -258,12 +198,12 @@ function buildMenu() {
         { label: 'Cheat Sheet', accelerator: 'F1', click: send('help') },
         { label: 'Language Guide (online)', click: () => shell.openExternal('https://github.com/KingTomate/ClayStudio/blob/main/LANGUAGE.md') },
         { type: 'separator' },
-        { label: 'Check for Updates …', click: () => checkForUpdate(true) },
+        { label: 'Versions and Updates …', click: send('versions') },
         {
           label: 'About ClayStudio',
           click: () => dialog.showMessageBox(win, {
             title: 'About ClayStudio',
-            message: `ClayStudio ${app.getVersion()}`,
+            message: `ClayStudio ${CLAY_VERSION}`,
             detail: 'Build 3D models with the simple Clay language.\nBuilt with three.js, three-bvh-csg and Electron.',
           }),
         },
@@ -353,7 +293,7 @@ function writeBridgeFile() {
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
     fs.writeFileSync(bridgeFile(), JSON.stringify({
       port: bridge.port, token: bridge.token, pid: process.pid, startedAt: bridge.startedAt,
-      ready: rendererReady, version: app.getVersion(), ...launchInfo(),
+      ready: rendererReady, version: CLAY_VERSION, ...launchInfo(),
     }, null, 2), { mode: 0o600 });
   } catch (e) {
     console.error('Bridge file:', e);

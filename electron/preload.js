@@ -13,9 +13,6 @@ contextBridge.exposeInMainWorld('claystudio', {
   appReady: () => ipcRenderer.send('app-ready'),
   copy: (text) => ipcRenderer.send('copy', text),
 
-  // Updates
-  onUpdate: (cb) => ipcRenderer.on('update-available', (_e, info) => cb(info)),
-  downloadUpdate: () => ipcRenderer.invoke('update-download'),
 
   // Claude (MCP)
   mcpInfo: () => ipcRenderer.invoke('mcp-info'),

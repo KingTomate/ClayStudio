@@ -23,8 +23,8 @@ Under **[Releases](../../releases)** there are two files:
 
 | File | What |
 |---|---|
-| `ClayStudio-Setup-1.0.1.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
-| `ClayStudio-1.0.1-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
+| `ClayStudio-Setup-1.0.2.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
+| `ClayStudio-1.0.2-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
 
 On first launch Windows may show "Windows protected your PC" because the app isn't signed. Click **More info → Run anyway**.
 

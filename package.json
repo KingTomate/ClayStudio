@@ -1,6 +1,7 @@
 {
   "name": "claystudio",
-  "version": "1.0.1",
+  "version": "1.0.2",
+  "clayVersion": "1.0.2",
   "description": "ClayStudio – build 3D models with the simple Clay language, Blender-style editing, and a Claude connection (MCP)",
   "main": "electron/main.js",
   "scripts": {
@@ -8,7 +9,7 @@
     "start": "npm run build && electron .",
     "test": "node test/run-tests.js && node test/mcp-test.js",
     "icon": "node build/make-icon.js",
-    "dist": "npm run build && electron-builder --win"
+    "dist": "npm run build && node build/dist.js"
   },
   "repository": {
     "type": "git",
@@ -84,10 +85,10 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "ClayStudio",
-      "artifactName": "ClayStudio-Setup-${version}.exe"
+      "artifactName": "ClayStudio-Setup-${env.CLAY_VERSION}.exe"
     },
     "portable": {
-      "artifactName": "ClayStudio-${version}-portable.exe",
+      "artifactName": "ClayStudio-${env.CLAY_VERSION}-portable.exe",
       "splashImage": "build/splash.bmp"
     }
   }

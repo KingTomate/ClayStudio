@@ -10,6 +10,7 @@ import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+import { clayVersion as CLAY_VERSION } from '../package.json';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
 import fontData from './fonts/droid_sans_bold.typeface.json';
@@ -1976,6 +1977,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape' && !$('add-menu').hidden) { closeAddMenu(); return; }
   if (e.key === 'Escape' && !$('claude-dialog').hidden) { $('claude-dialog').hidden = true; return; }
+  if (e.key === 'Escape' && !$('versions-dialog').hidden) { $('versions-dialog').hidden = true; return; }
   if (isTyping(document.activeElement)) return;
 
   // Views like Blender's numpad (Ctrl = from the other side)
@@ -2025,17 +2027,9 @@ if (desktop) {
       case 'redo': return undoRedo(true);
       case 'add': return openAddMenu(lastMouse.x, lastMouse.y);
       case 'claude': return openClaude();
+      case 'versions': return openVersions();
     }
   });
-  if (desktop.onUpdate) {
-    desktop.onUpdate((info) => {
-      const b = $('btn-update');
-      b.textContent = `⬇ Update ${info.version}`;
-      b.title = `ClayStudio ${info.version} is available – click to download it`;
-      b.hidden = false;
-    });
-    $('btn-update').addEventListener('click', () => desktop.downloadUpdate());
-  }
   desktop.onOpenFile((f) => { if (confirmDiscard()) loadFile(f.name, f.text, f.path); });
 }
 
@@ -2244,6 +2238,110 @@ async function mcpCall(method, p = {}) {
   }
   throw new Error('Unknown request: ' + method);
 }
+
+// --- Versions and updates ------------------------------------------------------
+// Only *published* releases on GitHub count. Drafts and pre-releases are never
+// shown, so small or internal changes can be released without bothering users.
+
+const RELEASES_URL = 'https://github.com/KingTomate/ClayStudio/releases';
+const RELEASES_API = 'https://api.github.com/repos/KingTomate/ClayStudio/releases?per_page=50';
+let releaseCache = null;
+
+function compareVersions(a, b) {
+  const pa = String(a).replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const pb = String(b).replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+async function loadReleases() {
+  if (releaseCache && Date.now() - releaseCache.time < 10 * 60 * 1000) return releaseCache.list;
+  const res = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`GitHub answered with status ${res.status}.`);
+  const list = (await res.json())
+    .filter((r) => r && !r.draft && !r.prerelease && /^v?\d+(\.\d+){2,3}$/.test(r.tag_name || ''))
+    .map((r) => ({
+      version: r.tag_name.replace(/^v/i, ''),
+      date: r.published_at ? new Date(r.published_at) : null,
+      notes: String(r.body || ''),
+      url: /^https:\/\/github\.com\//.test(r.html_url || '') ? r.html_url : RELEASES_URL,
+    }))
+    .sort((a, b) => compareVersions(b.version, a.version));
+  releaseCache = { time: Date.now(), list };
+  return list;
+}
+
+const newestRelease = (list) => list.find((r) => compareVersions(r.version, CLAY_VERSION) > 0) || null;
+
+function showUpdateButton(rel) {
+  const b = $('btn-update');
+  b.hidden = !rel;
+  $('version-btn').classList.toggle('has-update', !!rel);
+  if (rel) {
+    b.textContent = `⬇ Update ${rel.version}`;
+    b.title = `ClayStudio ${rel.version} is available – click for details`;
+  }
+}
+
+// Short plain-text summary of the release notes
+function notesSummary(md) {
+  const lines = md.replace(/\r/g, '').split('\n')
+    .filter((l) => !/^\s*(#+\s.*|\*\*[^*]+\*\*:?)\s*$/.test(l))   // skip headings
+    .map((l) => l.replace(/\*\*|`/g, '').replace(/^#+\s*/, '').trim())
+    .filter((l) => l && !/^download|windows may warn/i.test(l));
+  return lines.slice(0, 8);
+}
+
+async function openVersions() {
+  const dlg = $('versions-dialog');
+  const body = $('versions-body');
+  dlg.hidden = false;
+  body.innerHTML = `<p>You have <b>ClayStudio ${escapeHtml(CLAY_VERSION)}</b>.</p><p class="hint-small">Looking for versions …</p>`;
+  let list;
+  try {
+    list = await loadReleases();
+  } catch (err) {
+    body.innerHTML = `<p>You have <b>ClayStudio ${escapeHtml(CLAY_VERSION)}</b>.</p>
+      <p class="warn">Could not load the versions from GitHub (are you offline?).</p>
+      <div class="row"><button class="btn" data-open="${RELEASES_URL}">Open the download page</button></div>`;
+    return;
+  }
+  const newest = newestRelease(list);
+  showUpdateButton(newest);
+  const head = newest
+    ? `<div class="update-box"><b>ClayStudio ${escapeHtml(newest.version)} is available.</b>
+        <span class="hint-small">Updating is optional – your version keeps working.</span>
+        <div class="row"><button class="btn update" data-open="${escapeHtml(newest.url)}">⬇ Download ${escapeHtml(newest.version)}</button></div>
+        <p class="hint-small">The download page opens in your browser. Run the new Setup file – your models stay where they are.</p></div>`
+    : '<p class="ok">✓ You have the newest version.</p>';
+  const rows = list.map((r) => {
+    const cmp = compareVersions(r.version, CLAY_VERSION);
+    const tag = cmp === 0 ? '<span class="ver-tag now">installed</span>' : cmp > 0 ? '<span class="ver-tag new">new</span>' : '';
+    const date = r.date ? r.date.toLocaleDateString() : '';
+    const notes = notesSummary(r.notes).map((l) => `<li>${escapeHtml(l.replace(/^[-*]\s*/, ''))}</li>`).join('');
+    return `<div class="ver-row${cmp === 0 ? ' current' : ''}">
+      <div class="ver-head"><b>${escapeHtml(r.version)}</b> ${tag}<span class="hint-small">${escapeHtml(date)}</span>
+        <button class="btn small" data-open="${escapeHtml(r.url)}">Page</button></div>
+      ${notes ? `<ul>${notes}</ul>` : ''}</div>`;
+  }).join('');
+  body.innerHTML = `<p>You have <b>ClayStudio ${escapeHtml(CLAY_VERSION)}</b>.</p>${head}
+    <h3>All versions</h3>${rows || '<p class="hint-small">No versions published yet.</p>'}`;
+}
+
+$('versions-body').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-open]');
+  if (b && /^https:\/\/github\.com\//.test(b.dataset.open)) window.open(b.dataset.open, '_blank');
+});
+$('version-btn').textContent = 'v' + CLAY_VERSION;
+$('version-btn').addEventListener('click', openVersions);
+$('btn-update').addEventListener('click', openVersions);
+$('versions-close').addEventListener('click', () => { $('versions-dialog').hidden = true; });
+$('versions-dialog').addEventListener('pointerdown', (e) => { if (e.target === $('versions-dialog')) $('versions-dialog').hidden = true; });
+// In the app: look for a new version a few seconds after start (silently)
+if (desktop) setTimeout(() => loadReleases().then((l) => showUpdateButton(newestRelease(l))).catch(() => {}), 4000);
 
 async function openClaude() {
   const dlg = $('claude-dialog');

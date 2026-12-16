@@ -13,7 +13,7 @@
 <div id="loading"><div class="logo-mark big"></div><b>ClayStudio</b><span>loading …</span><i></i></div>
 
 <header>
-  <div class="logo"><div class="logo-mark"></div>ClayStudio <small>3D with code</small></div>
+  <div class="logo"><div class="logo-mark"></div>ClayStudio <button id="version-btn" class="version-badge" title="Versions and updates">v…</button> <small>3D with code</small></div>
   <input id="title" value="My Model" title="Name of your model (used for saving and exporting)">
   <div class="spacer"></div>
 
@@ -319,6 +319,14 @@ cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
     <button class="btn close" id="claude-close">✕</button>
     <h2>✦ Connect Claude to ClayStudio</h2>
     <div id="claude-body"></div>
+  </div>
+</div>
+
+<div id="versions-dialog" class="modal" hidden>
+  <div class="modal-box">
+    <button class="btn close" id="versions-close">✕</button>
+    <h2>Versions and updates</h2>
+    <div id="versions-body"></div>
   </div>
 </div>
 
