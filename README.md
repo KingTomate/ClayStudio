@@ -8,6 +8,8 @@ ClayStudio is a 3D app for Windows (and the browser). On the left you write code
 
 **Like Blender:** a Blender-style interface (scene tree, properties, G/R/S, Shift+A …), **Claude can build models directly via MCP**, `array`, lists, custom functions, `noise`, and a loading screen.
 
+**Coding help:** autocomplete while typing (type `le`, press **Tab** → `let`) and a built-in **AI Assistant**: paste your own OpenRouter key (or Anthropic key), pick any model (Claude, GPT, Gemini …), describe what you want, and the AI writes the Clay code straight into the editor (with Undo and "Fix the error").
+
 ```clay
 // A die: rounded cube minus spheres
 subtract
@@ -23,8 +25,8 @@ Under **[Releases](../../releases)** there are two files:
 
 | File | What |
 |---|---|
-| `ClayStudio-Setup-1.0.2.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
-| `ClayStudio-1.0.2-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
+| `ClayStudio-Setup-1.0.3.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
+| `ClayStudio-1.0.3-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
 
 On first launch Windows may show "Windows protected your PC" because the app isn't signed. Click **More info → Run anyway**.
 

@@ -5,6 +5,7 @@ const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const { setupAi } = require('./ai');
 
 const ROOT = path.join(__dirname, '..');
 const ICON = path.join(ROOT, 'build', 'icon.png');
@@ -37,6 +38,7 @@ if (!app.requestSingleInstanceLock()) {
     createSplash();
     createWindow();
     startBridge();
+    setupAi();
   });
 }
 

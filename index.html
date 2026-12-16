@@ -49,6 +49,42 @@
       <div id="code-area">
         <pre id="highlight" aria-hidden="true"></pre>
         <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Clay code"></textarea>
+        <div id="complete" class="complete" hidden></div>
+      </div>
+    </div>
+    <div id="ai" class="ai">
+      <div class="ai-head" id="ai-head" title="Let an AI write the code for you">
+        <b>✦ AI Assistant</b><span id="ai-sub" class="hint-small"></span>
+        <button class="btn small" id="ai-settings" title="API key and model">⚙</button>
+        <span class="ai-arrow" id="ai-arrow">▾</span>
+      </div>
+      <div class="ai-body" id="ai-body">
+        <div id="ai-key" class="ai-key" hidden>
+          <p>Paste your <b>OpenRouter API key</b> (<code>sk-or-…</code>) – or an Anthropic key (<code>sk-ant-…</code>). Then describe what you want, and the AI writes the Clay code.</p>
+          <div class="ai-row">
+            <input type="password" id="ai-key-input" placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false">
+            <button class="btn" id="ai-key-save">Save</button>
+          </div>
+          <p class="hint-small">Get a key at <a href="https://openrouter.ai/keys" class="ai-link">openrouter.ai/keys</a>. It is stored encrypted on this PC and only sent to the AI provider. Usage is billed to your account there.</p>
+          <p class="hint-small" id="ai-key-status"></p>
+          <div id="ai-model-box" hidden>
+            <p><b>Model</b> <span class="hint-small">– type to search, e.g. claude, gpt, gemini</span></p>
+            <div class="ai-row">
+              <input id="ai-model-input" list="ai-model-list" autocomplete="off" spellcheck="false" placeholder="anthropic/claude-opus-5.5">
+              <datalist id="ai-model-list"></datalist>
+              <button class="btn" id="ai-model-save">Use</button>
+            </div>
+            <p class="hint-small" id="ai-model-status"></p>
+          </div>
+          <button class="btn small" id="ai-key-remove" hidden>Remove saved key</button>
+        </div>
+        <div id="ai-chat" class="ai-chat">
+          <div id="ai-log" class="ai-log"><p class="hint-small ai-empty">Example: "Make a red car with 4 wheels" or "Make the roof bigger".</p></div>
+          <div class="ai-row">
+            <textarea id="ai-input" rows="2" placeholder="Describe what the AI should build or change … (Enter = send)"></textarea>
+            <button class="btn claude" id="ai-send">Send</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>

@@ -13,6 +13,16 @@ contextBridge.exposeInMainWorld('claystudio', {
   appReady: () => ipcRenderer.send('app-ready'),
   copy: (text) => ipcRenderer.send('copy', text),
 
+  // AI assistant (the key stays in the main process)
+  aiKeyInfo: () => ipcRenderer.invoke('ai-key-info'),
+  aiSetKey: (key) => ipcRenderer.invoke('ai-set-key', key),
+  aiClearKey: () => ipcRenderer.invoke('ai-clear-key'),
+  aiModels: () => ipcRenderer.invoke('ai-models'),
+  aiSetModel: (model) => ipcRenderer.invoke('ai-set-model', model),
+  aiAsk: (req) => ipcRenderer.invoke('ai-ask', req),
+  aiStop: () => ipcRenderer.send('ai-stop'),
+  onAiChunk: (cb) => ipcRenderer.on('ai-chunk', (_e, text) => cb(text)),
+
 
   // Claude (MCP)
   mcpInfo: () => ipcRenderer.invoke('mcp-info'),

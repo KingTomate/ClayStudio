@@ -1,7 +1,7 @@
 {
   "name": "claystudio",
-  "version": "1.0.2",
-  "clayVersion": "1.0.2",
+  "version": "1.0.3",
+  "clayVersion": "1.0.3",
   "description": "ClayStudio – build 3D models with the simple Clay language, Blender-style editing, and a Claude connection (MCP)",
   "main": "electron/main.js",
   "scripts": {
@@ -22,6 +22,7 @@
   },
   "homepage": "https://github.com/KingTomate/ClayStudio#readme",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "three": "^0.187.0",
     "three-bvh-csg": "^0.0.19",
     "three-mesh-bvh": "^0.10.1"

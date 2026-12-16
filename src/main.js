@@ -2405,6 +2405,337 @@ $('claude-close').addEventListener('click', () => { $('claude-dialog').hidden = 
 $('claude-dialog').addEventListener('pointerdown', (e) => { if (e.target === $('claude-dialog')) $('claude-dialog').hidden = true; });
 
 // ============================================================================
+// Autocomplete: type "le" and press Tab -> "let"
+// ============================================================================
+
+const completeEl = $('complete');
+const CSS_COLORS = ['red', 'green', 'blue', 'yellow', 'orange', 'purple', 'pink', 'white', 'black', 'gray', 'brown', 'gold',
+  'silver', 'cyan', 'magenta', 'lime', 'navy', 'teal', 'maroon', 'olive', 'beige', 'violet', 'turquoise', 'skyblue',
+  'lightblue', 'darkblue', 'lightgreen', 'darkgreen', 'darkred', 'lightgray', 'dimgray', 'saddlebrown', 'coral', 'salmon',
+  'tomato', 'khaki', 'tan', 'chocolate', 'crimson', 'indigo', 'lavender', 'ivory', 'wheat', 'sienna', 'peru', 'plum'];
+const DE_WORDS = Object.keys(Clay.ALIASES);
+const KIND_LABEL = { shape: 'shape', block: 'block', stmt: 'command', prop: 'property', func: 'function', mat: 'material',
+  color: 'color', var: 'variable', def: 'your part', name: 'part name', word: 'word' };
+
+function completionWords(lineBefore, code) {
+  const words = [];
+  const add = (list, kind) => { for (const w of list) words.push({ w, kind }); };
+  const tokens = lineBefore.trimStart().split(/\s+/);
+  const prev = tokens.length > 1 ? Clay.kw(tokens[tokens.length - 2]) : null;
+  const firstWord = tokens.length <= 1;
+
+  // Names from the user's own code
+  const vars = new Set();
+  const defs = new Set();
+  const names = new Set();
+  for (const l of code.split('\n')) {
+    let m = /^\s*(?:let|setze|sei)?\s*([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)\s*=/.exec(l);
+    if (m) vars.add(m[1]);
+    m = /\bas\s+([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)/.exec(l);
+    if (m) vars.add(m[1]);
+    m = /^\s*(?:define|definiere|fn|funktion|function)\s+([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)/i.exec(l);
+    if (m) defs.add(m[1]);
+    m = /\bname\s+"([^"]+)"/.exec(l);
+    if (m) names.add(m[1]);
+  }
+
+  if (prev === 'material') { add([...Clay.MATERIALS, ...Object.keys(Clay.MATERIAL_ALIASES)], 'mat'); return words; }
+  if (prev === 'color') { add(CSS_COLORS, 'color'); add(Object.keys(Clay.COLOR_ALIASES), 'color'); }
+  if (prev === 'on') { add([...names].map((n) => `"${n}"`), 'name'); return words; }
+  if (firstWord) {
+    add(Clay.STATEMENT_WORDS, 'stmt');
+    add(Clay.SHAPES, 'shape');
+    add(Clay.BLOCK_WORDS.filter((w) => !Clay.SHAPES.includes(w)), 'block');
+    add(defs, 'def');
+    add(vars, 'var');
+  } else {
+    add(Object.keys(Clay.PROPS), 'prop');
+    add(vars, 'var');
+    add(Clay.FUNCS, 'func');
+    add(Clay.HELPER_WORDS, 'stmt');
+    add(defs, 'def');
+  }
+  add(DE_WORDS, 'word');
+  return words;
+}
+
+let complete = null; // { start, end, items, index }
+
+function caretXY(pos) {
+  const v = codeEl.value;
+  const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
+  const row = v.slice(0, pos).split('\n').length - 1;
+  const cs = getComputedStyle(codeEl);
+  const ctx = caretXY.ctx || (caretXY.ctx = document.createElement('canvas').getContext('2d'));
+  ctx.font = `${cs.fontSize} ${cs.fontFamily}`;
+  const x = ctx.measureText(v.slice(lineStart, pos)).width + parseFloat(cs.paddingLeft) - codeEl.scrollLeft;
+  const lh = parseFloat(cs.lineHeight) || 21;
+  const y = (row + 1) * lh + parseFloat(cs.paddingTop) - codeEl.scrollTop;
+  return { x, y, lh };
+}
+
+function hideComplete() {
+  complete = null;
+  completeEl.hidden = true;
+}
+
+function updateComplete() {
+  const pos = codeEl.selectionStart;
+  if (pos !== codeEl.selectionEnd) return hideComplete();
+  const v = codeEl.value;
+  const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
+  const lineBefore = v.slice(lineStart, pos);
+  if (Clay.commentIndex(lineBefore) >= 0) return hideComplete();
+  const m = /("?[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)$/.exec(lineBefore);
+  if (!m || (lineBefore.split('"').length % 2 === 0 && !m[1].startsWith('"'))) return hideComplete();
+  const typed = m[1];
+  const after = v.slice(pos, pos + 1);
+  if (/[\wÄÖÜäöüß]/.test(after)) return hideComplete();
+  const low = typed.toLowerCase();
+  const seen = new Set();
+  const items = completionWords(lineBefore, v)
+    .filter(({ w }) => w.toLowerCase().startsWith(low) && w.toLowerCase() !== low)
+    .filter(({ w }) => (seen.has(w) ? false : seen.add(w)))
+    .slice(0, 12);
+  if (!items.length) return hideComplete();
+  complete = { start: pos - typed.length, end: pos, items, index: 0, typed };
+  renderComplete();
+}
+
+function renderComplete() {
+  const { items, index, typed } = complete;
+  completeEl.innerHTML = items.map((it, i) =>
+    `<div class="${i === index ? 'on' : ''}" data-i="${i}"><b><u>${escapeHtml(it.w.slice(0, typed.length))}</u>${escapeHtml(it.w.slice(typed.length))}</b><small>${KIND_LABEL[it.kind]}</small></div>`,
+  ).join('') + '<p class="tip">Tab = insert · ↑↓ = choose · Esc = close</p>';
+  const { x, y } = caretXY(complete.start);
+  const area = $('code-area');
+  completeEl.hidden = false;
+  const left = Math.max(4, Math.min(x, area.clientWidth - completeEl.offsetWidth - 4));
+  let top = y + 2;
+  if (top + completeEl.offsetHeight > area.clientHeight) top = Math.max(0, y - (parseFloat(getComputedStyle(codeEl).lineHeight) || 21) - completeEl.offsetHeight - 2);
+  completeEl.style.left = left + 'px';
+  completeEl.style.top = top + 'px';
+  const on = completeEl.querySelector('.on');
+  if (on) on.scrollIntoView({ block: 'nearest' });
+}
+
+function acceptComplete(i = complete.index) {
+  const it = complete.items[i];
+  let text = it.w;
+  if (it.kind === 'func') text += '(';
+  else if (['stmt', 'shape', 'block', 'prop', 'def', 'mat', 'color', 'word', 'name'].includes(it.kind)) text += ' ';
+  const { start, end } = complete;
+  hideComplete();
+  codeEl.focus({ preventScroll: true });
+  codeEl.setSelectionRange(start, end);
+  insertText(text);
+}
+
+// Runs before the normal Tab handler (capture), so Tab inserts the suggestion
+codeEl.addEventListener('keydown', (e) => {
+  if (!complete) return;
+  const n = complete.items.length;
+  if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); acceptComplete(); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); e.stopImmediatePropagation(); complete.index = (complete.index + 1) % n; renderComplete(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); complete.index = (complete.index - 1 + n) % n; renderComplete(); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); hideComplete(); }
+}, true);
+codeEl.addEventListener('input', (e) => {
+  if (e.inputType && (e.inputType.startsWith('insert') && e.inputType !== 'insertLineBreak' || e.inputType === 'deleteContentBackward')) updateComplete();
+  else hideComplete();
+});
+codeEl.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== codeEl) hideComplete(); }, 150));
+codeEl.addEventListener('scroll', hideComplete);
+codeEl.addEventListener('pointerdown', hideComplete);
+completeEl.addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('[data-i]');
+  e.preventDefault();
+  if (row) acceptComplete(Number(row.dataset.i));
+});
+
+// ============================================================================
+// AI assistant: paste an Anthropic API key, then let Claude write the code
+// ============================================================================
+
+const aiEl = $('ai');
+const aiLog = $('ai-log');
+const aiInput = $('ai-input');
+const aiSend = $('ai-send');
+const AI_OPEN_KEY = 'claystudio.aiOpen';
+const aiHistory = [];
+let aiBusy = false;
+let aiBubble = null;
+let aiStreamText = '';
+
+function extractClay(text) {
+  const blocks = [...text.matchAll(/```[ \t]*(?:clay)?[^\n]*\n([\s\S]*?)```/gi)];
+  return blocks.length ? blocks[blocks.length - 1][1].replace(/\s+$/, '') + '\n' : null;
+}
+// Text shown in the chat: the code block is replaced by a short note
+const chatText = (text) => text.replace(/```[\s\S]*?(```|$)/g, '').replace(/\n{3,}/g, '\n\n').trim();
+
+function aiMsg(cls, text) {
+  const empty = aiLog.querySelector('.ai-empty');
+  if (empty) empty.remove();
+  const div = document.createElement('div');
+  div.className = 'ai-msg ' + cls;
+  div.textContent = text;
+  aiLog.appendChild(div);
+  aiLog.scrollTop = aiLog.scrollHeight;
+  return div;
+}
+
+const shortModel = (m) => String(m || '').replace(/^[\w-]+\//, '');
+
+async function aiRefreshKey(showForm) {
+  const info = await desktop.aiKeyInfo();
+  $('ai-key').hidden = !(showForm || !info.hasKey);
+  $('ai-chat').hidden = !info.hasKey;
+  $('ai-sub').textContent = info.hasKey ? '· ' + shortModel(info.model) : '· needs API key';
+  $('ai-key-remove').hidden = !info.hasKey;
+  $('ai-model-box').hidden = !info.hasKey;
+  $('ai-key-status').textContent = info.hasKey ? `Saved ${info.provider === 'openrouter' ? 'OpenRouter' : 'Anthropic'} key: ${info.masked}` : '';
+  $('ai-key-status').className = 'hint-small' + (info.hasKey ? ' ok' : '');
+  if (info.hasKey && !$('ai-key').hidden) aiLoadModels(info);
+  return info;
+}
+
+let aiModelsLoaded = null;
+async function aiLoadModels(info) {
+  const input = $('ai-model-input');
+  input.value = info.model || '';
+  if (aiModelsLoaded === info.provider) return;
+  $('ai-model-status').textContent = 'Loading models …';
+  const r = await desktop.aiModels();
+  if (!r.ok) { $('ai-model-status').textContent = r.error; return; }
+  aiModelsLoaded = info.provider;
+  $('ai-model-list').innerHTML = r.models.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join('');
+  $('ai-model-status').textContent = `${r.models.length} models available.`;
+}
+
+function aiSetBusy(v) {
+  aiBusy = v;
+  aiSend.textContent = v ? '■ Stop' : 'Send';
+  aiSend.classList.toggle('stop', v);
+}
+
+async function aiAsk(text) {
+  if (aiBusy || !text.trim()) return;
+  aiMsg('user', text);
+  aiHistory.push({ role: 'user', content: text });
+  aiSetBusy(true);
+  aiStreamText = '';
+  aiBubble = aiMsg('bot typing', '');
+  const r = await desktop.aiAsk({
+    history: aiHistory,
+    code: codeEl.value,
+    error: lastError ? (lastError.line ? `Line ${lastError.line}: ` : '') + lastError.message : null,
+  });
+  const bubble = aiBubble;
+  aiBubble = null;
+  aiSetBusy(false);
+  bubble.classList.remove('typing');
+  if (!r.ok) {
+    aiHistory.pop();
+    if (r.stopped) { bubble.textContent = chatText(aiStreamText) || '(stopped)'; return; }
+    bubble.className = 'ai-msg err';
+    bubble.textContent = r.error;
+    if (/key|model/i.test(r.error)) aiRefreshKey(true);
+    return;
+  }
+  aiHistory.push({ role: 'assistant', content: r.text });
+  bubble.title = r.model ? 'Answered by ' + r.model : '';
+  bubble.textContent = chatText(r.text) || 'Done.';
+  const code = extractClay(r.text);
+  if (code && !r.truncated) {
+    const before = codeEl.value;
+    applyEdit(0, codeEl.value.length, code);
+    const note = document.createElement('div');
+    note.className = 'code-note';
+    note.textContent = lastError ? `⚠ Code inserted, but line ${lastError.line || '?'} has an error.` : '✓ Code inserted into the editor.';
+    bubble.appendChild(note);
+    const row = document.createElement('div');
+    const undo = document.createElement('button');
+    undo.className = 'btn small';
+    undo.textContent = '↶ Undo';
+    undo.onclick = () => { applyEdit(0, codeEl.value.length, before); undo.disabled = true; };
+    row.appendChild(undo);
+    if (lastError) {
+      const fix = document.createElement('button');
+      fix.className = 'btn small claude';
+      fix.textContent = '✦ Fix the error';
+      fix.onclick = () => { fix.disabled = true; aiAsk('Please fix the error.'); };
+      row.appendChild(fix);
+    }
+    bubble.appendChild(row);
+  } else if (r.truncated) {
+    const note = document.createElement('div');
+    note.className = 'code-note';
+    note.textContent = '⚠ The answer was too long and got cut off, so nothing was inserted. Ask for a smaller change.';
+    bubble.appendChild(note);
+  }
+  aiLog.scrollTop = aiLog.scrollHeight;
+}
+
+if (!desktop) {
+  aiEl.hidden = true;
+} else {
+  if (localStorage.getItem(AI_OPEN_KEY) === '0') aiEl.classList.add('closed');
+  aiRefreshKey(false);
+  desktop.onAiChunk((t) => {
+    if (!aiBubble) return;
+    aiStreamText += t;
+    aiBubble.textContent = chatText(aiStreamText);
+    if (/```/.test(aiStreamText)) aiBubble.textContent += (aiBubble.textContent ? '\n' : '') + '✎ writing code …';
+    aiLog.scrollTop = aiLog.scrollHeight;
+  });
+  $('ai-head').addEventListener('click', (e) => {
+    if (e.target.closest('#ai-settings')) return;
+    aiEl.classList.toggle('closed');
+    localStorage.setItem(AI_OPEN_KEY, aiEl.classList.contains('closed') ? '0' : '1');
+  });
+  $('ai-settings').addEventListener('click', () => {
+    aiEl.classList.remove('closed');
+    const form = $('ai-key');
+    if (form.hidden) aiRefreshKey(true); else aiRefreshKey(false);
+  });
+  $('ai-key-save').addEventListener('click', async () => {
+    const input = $('ai-key-input');
+    const st = $('ai-key-status');
+    st.className = 'hint-small';
+    st.textContent = 'Checking key …';
+    $('ai-key-save').disabled = true;
+    const r = await desktop.aiSetKey(input.value);
+    $('ai-key-save').disabled = false;
+    if (!r.ok) { st.className = 'hint-small warn'; st.textContent = r.error; return; }
+    input.value = '';
+    aiModelsLoaded = null;
+    await aiRefreshKey(true); // stays open so the model can be chosen
+    $('ai-model-input').focus();
+  });
+  $('ai-key-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('ai-key-save').click(); });
+  $('ai-key-remove').addEventListener('click', async () => { await desktop.aiClearKey(); aiRefreshKey(true); });
+  document.querySelectorAll('.ai-link').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.open(a.href, '_blank'); }));
+  $('ai-model-save').addEventListener('click', async () => {
+    const r = await desktop.aiSetModel($('ai-model-input').value);
+    const st = $('ai-model-status');
+    st.className = 'hint-small ' + (r.ok ? 'ok' : 'warn');
+    st.textContent = r.ok ? `✓ Using ${r.model}` : r.error;
+    if (r.ok) { const info = await desktop.aiKeyInfo(); $('ai-sub').textContent = '· ' + shortModel(info.model); }
+  });
+  $('ai-model-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('ai-model-save').click(); });
+  aiSend.addEventListener('click', () => {
+    if (aiBusy) { desktop.aiStop(); return; }
+    const t = aiInput.value;
+    aiInput.value = '';
+    aiAsk(t);
+  });
+  aiInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!aiBusy) aiSend.click(); }
+  });
+}
+
+// ============================================================================
 // Start
 // ============================================================================
 
