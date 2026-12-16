@@ -4,11 +4,9 @@
 
 ClayStudio is a 3D app for Windows (and the browser). On the left you write code in the **Clay** language, and in the middle your 3D model appears instantly. Just like in **Blender**, you can also move, rotate and scale objects with the mouse, and the code updates with it. Export finished models as STL (3D printing), OBJ or GLB (Blender, Roblox, web).
 
-**New in 3.2:** tools for figures and organic models – `smooth` (parts melt together), `joint` + `pose` (bendable limbs), `name` + `on` + `aim out` (place details on surfaces), vectors, `loft` (clothing), flat pipes with changing thickness, `bend`/`twist`/`taper`, and zoomed screenshots for Claude.
+**Figures and organic models:** `smooth` (parts melt together), `joint` + `pose` (bendable limbs), `name` + `on` + `aim out` (place details on surfaces), vectors, `loft` (clothing), flat pipes with changing thickness, `bend`/`twist`/`taper`, and zoomed screenshots for Claude.
 
-**New in 3.1:** the whole app is now in English (menus, help, error messages, examples).
-
-**New in 3.0:** a Blender-style interface (scene tree, properties, G/R/S, Shift+A …), **Claude can build models directly via MCP**, `array`, lists, custom functions, `noise`, and a loading screen.
+**Like Blender:** a Blender-style interface (scene tree, properties, G/R/S, Shift+A …), **Claude can build models directly via MCP**, `array`, lists, custom functions, `noise`, and a loading screen.
 
 ```clay
 // A die: rounded cube minus spheres
@@ -25,8 +23,8 @@ Under **[Releases](../../releases)** there are two files:
 
 | File | What |
 |---|---|
-| `ClayStudio-Setup-3.2.0.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
-| `ClayStudio-3.2.0-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
+| `ClayStudio-Setup-1.0.1.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
+| `ClayStudio-1.0.1-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
 
 On first launch Windows may show "Windows protected your PC" because the app isn't signed. Click **More info → Run anyway**.
 

@@ -107,7 +107,7 @@ check('German keywords', () => {
   assert(r.nodes.map((n) => n.type).join() === 'csg,mirror,shape', 'wrong');
 });
 
-console.log('Building faster (3.0):');
+console.log('Building faster:');
 check('array with rotation and counter', () => {
   const [n] = Clay.run('array 4 rotate 90 at 0 1 0 as k\n  cube at 2 0 0 color hsl(k * 90)\nend').nodes;
   assert(n.type === 'group' && n.children.length === 4, 'copies');
@@ -145,7 +145,7 @@ check('noise, range, len, pick', () => {
   assert(c.dims.width === 5 && c.position[0] > 0 && c.position[0] < 1 && c.color === 'red', JSON.stringify(c));
 });
 
-console.log('Figures and details (3.2):');
+console.log('Figures and details:');
 const near = (a, b, eps = 1e-3) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < eps);
 check('vectors: math and as property values', () => {
   const [n] = Clay.run('let s = vec(1, 2, 3)\ncube at (s + vec(0, 1, 0) * 2) scale (s / 2)').nodes;

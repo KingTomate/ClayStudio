@@ -14,7 +14,8 @@ const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
 
-const VERSION = '3.0.0';
+let VERSION = '1.0.1';
+try { VERSION = require('../package.json').version; } catch (e) { /* package.json not next to the server */ }
 const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
 
 function argValue(name) {
