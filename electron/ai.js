@@ -4,7 +4,9 @@
 const { app, ipcMain, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { Anthropic } = require('@anthropic-ai/sdk');
+// The app must still start if the SDK is missing; then only Anthropic keys stop working
+let Anthropic = null;
+try { ({ Anthropic } = require('@anthropic-ai/sdk')); } catch {}
 
 const OPENROUTER = 'https://openrouter.ai/api/v1';
 const DEFAULT_MODEL = { openrouter: 'anthropic/claude-opus-5.5', anthropic: 'claude-opus-5-5' };
@@ -74,6 +76,7 @@ class AiError extends Error {}
 // ---------------------------------------------------------------------------
 
 function anthropicError(err) {
+  if (!Anthropic) return String((err && err.message) || err);
   if (err instanceof Anthropic.AuthenticationError) return 'The API key is not valid. Check it and paste it again.';
   if (err instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use this model.';
   if (err instanceof Anthropic.NotFoundError) return 'This model does not exist. Choose another model under ⚙.';
@@ -88,6 +91,7 @@ function anthropicError(err) {
 }
 
 async function anthropicAsk(key, model, msgs, onText) {
+  if (!Anthropic) throw new AiError('Anthropic keys are not supported in this build. Use an OpenRouter key.');
   const client = new Anthropic({ apiKey: key });
   const params = {
     model,
@@ -115,6 +119,7 @@ async function anthropicAsk(key, model, msgs, onText) {
 }
 
 async function anthropicModels(key) {
+  if (!Anthropic) throw new Error('Anthropic keys are not supported in this build.');
   const out = [];
   for await (const m of new Anthropic({ apiKey: key }).models.list({ limit: 100 })) out.push({ id: m.id, name: m.display_name || m.id });
   return out;
@@ -219,6 +224,7 @@ function setupAi() {
     if (!provider || key.length < 24) return { ok: false, error: 'Paste an OpenRouter key (sk-or-…) or an Anthropic key (sk-ant-…).' };
     try {
       // Free check that the key works
+      if (provider === 'anthropic' && !Anthropic) return { ok: false, error: 'Anthropic keys are not supported in this build. Use an OpenRouter key.' };
       if (provider === 'anthropic') await new Anthropic({ apiKey: key }).models.list({ limit: 1 });
       else {
         const res = await fetch(`${OPENROUTER}/key`, { headers: orHeaders(key) });

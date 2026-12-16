@@ -22,12 +22,12 @@
   },
   "homepage": "https://github.com/KingTomate/ClayStudio#readme",
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
-    "three": "^0.187.0",
-    "three-bvh-csg": "^0.0.19",
-    "three-mesh-bvh": "^0.10.1"
+    "@anthropic-ai/sdk": "^1.21.0"
   },
   "devDependencies": {
+    "three": "^0.187.0",
+    "three-bvh-csg": "^0.0.19",
+    "three-mesh-bvh": "^0.10.1",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2"
@@ -49,8 +49,7 @@
       "app.bundle.js",
       "LANGUAGE.md",
       "electron/**",
-      "build/icon.png",
-      "!node_modules/**/*"
+      "build/icon.png"
     ],
     "directories": {
       "output": "release",
