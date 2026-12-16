@@ -307,6 +307,10 @@ footer {
 .seg button:disabled { opacity: .45; cursor: default; }
 
 .btn.claude { border-color: #c97a52; color: #f3b38f; }
+.btn.update { background: #2f6f3e; border-color: #6fbf73; color: #e6ffe8; font-weight: 600; animation: update-pulse 2.4s ease-in-out 3; }
+.btn.update:hover { background: #38834a; }
+.btn.update[hidden] { display: none; }
+@keyframes update-pulse { 50% { box-shadow: 0 0 0 4px rgba(111, 191, 115, 0.35); } }
 .btn.claude.connected { background: #3d5a3a; border-color: #6fbf73; color: #d8f5d9; }
 
 /* ---------- Sidebar: scene + properties ---------- */

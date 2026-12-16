@@ -2027,6 +2027,15 @@ if (desktop) {
       case 'claude': return openClaude();
     }
   });
+  if (desktop.onUpdate) {
+    desktop.onUpdate((info) => {
+      const b = $('btn-update');
+      b.textContent = `⬇ Update ${info.version}`;
+      b.title = `ClayStudio ${info.version} is available – click to download it`;
+      b.hidden = false;
+    });
+    $('btn-update').addEventListener('click', () => desktop.downloadUpdate());
+  }
   desktop.onOpenFile((f) => { if (confirmDiscard()) loadFile(f.name, f.text, f.path); });
 }
 
