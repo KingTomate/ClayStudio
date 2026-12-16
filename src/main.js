@@ -2295,6 +2295,54 @@ function notesSummary(md) {
   return lines.slice(0, 8);
 }
 
+// State of an in-app update (download -> ready -> install on restart)
+const upd = { version: null, status: 'idle', pct: 0, error: '' };
+
+function updateAreaHtml(rel, canInstall) {
+  if (!canInstall) {
+    return `<div class="row"><button class="btn update" data-open="${escapeHtml(rel.url)}">⬇ Download ${escapeHtml(rel.version)}</button></div>
+      <p class="hint-small">The download page opens in your browser (this copy can't update itself).</p>`;
+  }
+  if (upd.version === rel.version && upd.status === 'downloading') {
+    return `<div class="upd-bar"><i style="width:${upd.pct}%"></i></div><p class="hint-small">Downloading … ${upd.pct}%</p>`;
+  }
+  if (upd.version === rel.version && upd.status === 'ready') {
+    return `<div class="row"><button class="btn update" data-install="1">↻ Restart and update</button></div>
+      <p class="hint-small">Downloaded and checked. ClayStudio closes, updates itself in a few seconds and opens again – your models and settings stay. If you don't restart now, it updates the next time you close ClayStudio.</p>`;
+  }
+  return `<div class="row"><button class="btn update" data-update="${escapeHtml(rel.version)}">⬇ Update to ${escapeHtml(rel.version)}</button></div>
+    ${upd.status === 'error' && upd.version === rel.version ? `<p class="warn">${escapeHtml(upd.error)}</p>` : ''}
+    <p class="hint-small">Downloads right here in the app and updates your installed ClayStudio – no Setup window, nothing gets deleted.</p>`;
+}
+
+function refreshUpdateArea() {
+  const area = $('update-area');
+  const rel = releaseCache && newestRelease(releaseCache.list);
+  if (area && rel) area.innerHTML = updateAreaHtml(rel, true);
+}
+
+async function startUpdate(version) {
+  Object.assign(upd, { version, status: 'downloading', pct: 0, error: '' });
+  refreshUpdateArea();
+  const r = await desktop.updateDownload(version);
+  if (r.ok) Object.assign(upd, { status: 'ready', pct: 100 });
+  else Object.assign(upd, { status: 'error', error: r.error });
+  refreshUpdateArea();
+  if (r.ok) $('btn-update').textContent = '↻ Restart to update';
+}
+
+if (desktop && desktop.onUpdateProgress) {
+  desktop.onUpdateProgress(({ received, total }) => {
+    const pct = total ? Math.min(99, Math.floor((received / total) * 100)) : 0;
+    if (pct === upd.pct) return;
+    upd.pct = pct;
+    const bar = document.querySelector('#update-area .upd-bar i');
+    const txt = document.querySelector('#update-area .upd-bar + p');
+    if (bar) bar.style.width = pct + '%';
+    if (txt) txt.textContent = `Downloading … ${pct}%`;
+  });
+}
+
 async function openVersions() {
   const dlg = $('versions-dialog');
   const body = $('versions-body');
@@ -2311,11 +2359,11 @@ async function openVersions() {
   }
   const newest = newestRelease(list);
   showUpdateButton(newest);
+  const canInstall = desktop && desktop.updateInfo ? (await desktop.updateInfo()).canInstall : false;
   const head = newest
     ? `<div class="update-box"><b>ClayStudio ${escapeHtml(newest.version)} is available.</b>
         <span class="hint-small">Updating is optional – your version keeps working.</span>
-        <div class="row"><button class="btn update" data-open="${escapeHtml(newest.url)}">⬇ Download ${escapeHtml(newest.version)}</button></div>
-        <p class="hint-small">The download page opens in your browser. Run the new Setup file – your models stay where they are.</p></div>`
+        <div id="update-area">${updateAreaHtml(newest, canInstall)}</div></div>`
     : '<p class="ok">✓ You have the newest version.</p>';
   const rows = list.map((r) => {
     const cmp = compareVersions(r.version, CLAY_VERSION);
@@ -2332,6 +2380,9 @@ async function openVersions() {
 }
 
 $('versions-body').addEventListener('click', (e) => {
+  const u = e.target.closest('[data-update]');
+  if (u && desktop) { startUpdate(u.dataset.update); return; }
+  if (e.target.closest('[data-install]') && desktop) { desktop.updateInstall(); return; }
   const b = e.target.closest('[data-open]');
   if (b && /^https:\/\/github\.com\//.test(b.dataset.open)) window.open(b.dataset.open, '_blank');
 });

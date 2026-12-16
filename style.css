@@ -537,3 +537,5 @@ footer {
 .ai .ok { color: var(--ok); }
 .ai .warn { color: #f0c060; }
 .ai-key code { background: var(--bg); padding: 0 4px; border-radius: 3px; font-size: 12px; }
+.upd-bar { height: 8px; border-radius: 4px; background: #1a2a1e; overflow: hidden; margin: 10px 0 4px; }
+.upd-bar i { display: block; height: 100%; background: #6fbf73; transition: width .15s; }

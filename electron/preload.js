@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('claystudio', {
   appReady: () => ipcRenderer.send('app-ready'),
   copy: (text) => ipcRenderer.send('copy', text),
 
+  // In-app updates
+  updateInfo: () => ipcRenderer.invoke('update-info'),
+  updateDownload: (version) => ipcRenderer.invoke('update-download', version),
+  updateInstall: () => ipcRenderer.invoke('update-install'),
+  onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (_e, p) => cb(p)),
+
   // AI assistant (the key stays in the main process)
   aiKeyInfo: () => ipcRenderer.invoke('ai-key-info'),
   aiSetKey: (key) => ipcRenderer.invoke('ai-set-key', key),
