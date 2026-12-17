@@ -298,12 +298,13 @@ cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
       <table>
         <tr><td>name "x"</td><td>Name a part (for <code>on</code>, <code>surface()</code>, zoomed screenshots)</td></tr>
         <tr><td>on x · offset d</td><td>Snap onto the surface of part x, d in front of it</td></tr>
-        <tr><td>aim x y z · aim out</td><td>Point the up axis in a direction / away from the surface</td></tr>
+        <tr><td>aim x y z · aim out</td><td>Point the up axis in a direction / away from the surface; <code>along 1 0 0</code> = where the x axis points</td></tr>
         <tr><td>vec(x, y, z)</td><td>Vectors: <code>at (shoulder + vec(0, -0.3, 0))</code>, <code>length normalize dot cross</code></td></tr>
-        <tr><td>loft … end</td><td>Skin over <code>ellipse w d</code>, <code>rect w d</code>, <code>section</code> … <code>end</code> (clothing), <code>caps 0</code> = open</td></tr>
+        <tr><td>loft … end</td><td>Skin over <code>ellipse w d</code>, <code>rect w d</code>, <code>section</code> … <code>end</code> (clothing), <code>caps 0</code> = open, <code>caps round 0.05</code> = rounded ends, <code>crease</code> on a section = sharp edge</td></tr>
         <tr><td>pipe profile w t</td><td>Flat strap; <code>facing x y z</code>; <code>point x y z r</code> = radius per point</td></tr>
         <tr><td>bend / twist / taper</td><td>Block that bends, twists or narrows along y</td></tr>
-        <tr><td>text … align left</td><td>Text is centered on <code>at</code> unless aligned</td></tr>
+        <tr><td>text … align left</td><td>Text is centered on <code>at</code> unless aligned; <code>facing 0 1 0</code> lays it flat</td></tr>
+        <tr><td>let paint = #e8740c</td><td>Hex colors work as values too</td></tr>
       </table>
 
       <h3>Big scenes fast</h3>
@@ -314,7 +315,7 @@ cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
         <tr><td>param h 3 from 1 to 8</td><td>Variable with a slider in the 3D view</td></tr>
         <tr><td>bevel 0.05 · shell 0.1 · subdivide 2</td><td>Blocks: round edges · make hollow · smooth like Blender</td></tr>
       </table>
-      <p>Tabs above the code: every tab is its own scene (<b>Ctrl+T</b> new, <b>Ctrl+Tab</b> next). When Claude builds via MCP you see it live: the lines it writes light up and the model grows.</p>
+      <p>Tabs above the code: every tab is its own scene (<b>Ctrl+T</b> new, <b>Ctrl+Tab</b> next). When Claude builds via MCP you see it live: the lines it writes light up and the model grows. Claude can also work on a scene in the background without switching your tab. A yellow status bar is a <b>warning</b> – click it to jump to the line.</p>
 
       <h3>Like Blender</h3>
       <table>

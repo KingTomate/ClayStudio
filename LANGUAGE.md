@@ -38,6 +38,8 @@ Cubes and boxes can have **rounded edges**: `cube size 2 round 0.2`.
 
 For text, the content comes right after `text`. Variables work too: `text (title + "!") size 1`. Text is **centered** on `at` (horizontally and vertically). `align left` makes the text start at `at`, `align right` makes it end there.
 
+Text stands upright and is read from the front (+z). `facing x y z` turns its front that way: `text "7" facing 0 1 0` lies flat and is read from above (e.g. a number on a roof), `facing 1 0 0` is read from the right. Inside `mirror`, text stays **readable** on the mirrored side.
+
 For a `capsule`, `height` is the **total** height including the round ends (so it is at least 2 × `radius`). For `cylinder` and `cone`, `at` is the middle of the height, not the bottom.
 
 `size` works for every shape: for spheres it is the diameter, for cylinders the diameter and height.
@@ -70,7 +72,7 @@ Properties come after the shape, in any order.
 ```clay
 color red               // English names (all 148 CSS colors: tomato, gold, skyblue …)
 color rot               // German names: rot blau grün gelb schwarz weiß grau lila rosa braun …
-color #ff8800           // hex code
+color #ff8800           // hex code (also as a value: let paint = #ff8800)
 color 255 136 0         // red green blue (0–255)
 color rgb(255, 136, 0)  // the same
 color hsl(30)           // color wheel in degrees: 0 red, 120 green, 240 blue
@@ -247,6 +249,7 @@ end
 
 - `mirror x` mirrors left/right, `mirror z` front/back, `mirror y` top/bottom.
 - `mirror x z` makes **four** copies (e.g. four table legs from one).
+- Text inside `mirror` is not written backwards: the copy stays readable.
 
 ## 11. Shapes from points: `lathe`, `extrude`, `pipe`
 
@@ -495,6 +498,11 @@ end
 - `on` also finds parts inside groups, joints and `smooth`, and works across rotated groups.
 - The named part must come **before** the line that uses it.
 - With `aim`, an extra `rotate` turns the part around itself first (e.g. `rotate 45` spins it around its own axis).
+- **Where the x axis points after `aim`:** with `along x y z` you choose it – it is laid onto the surface. Without `along`, x stays as close as possible to the world x axis (when the surface itself faces along x, x points along -z or +z). So a light strip lies the same way on the front and the back of a car:
+  ```clay
+  box width 0.5 height 0.04 depth 0.1 on body at 0 0.7 -9 aim out along 1 0 0 color red
+  ```
+- `on` measures the real shape – also lofts, gems and flat straps – and works on cut shapes (`subtract`) too. If a part can't be put exactly onto the surface (more than 0.01 away), the status bar shows a **warning** with the line and the distance instead of placing it wrong without a word.
 
 ### Vectors
 
@@ -541,9 +549,9 @@ end
 ```
 
 - Each outline can have its own `at`, `rotate` and `scale`. Tilted outlines make bent sleeves.
-- `caps 0` leaves the ends open; by default they are closed.
+- `caps 0` leaves the ends open; by default they are closed. `caps round 0.05` (or `round 0.05` on the loft) rounds the edges of both ends – the loft keeps its length.
 - `segments 64` sets how many points go around (default 48).
-- With 3 or more outlines, the skin runs smoothly through them.
+- With 3 or more outlines, the skin runs smoothly through them. Add `crease` to an outline (`rect 2 0.8 at 0 1 0 crease`) for a **sharp edge** there instead of a smooth curve – good for body lines of cars.
 
 ### Pipes with changing thickness and flat straps
 
@@ -587,6 +595,10 @@ They can be combined: `deform bend 30 twist 45 taper 0.5 … end`. Negative valu
 
 Claude's `screenshot` tool can zoom in on named parts (`focus: "head"`, also a list), hide everything else (`isolate`), or show a spot (`center` + `radius`). So small details like eyes, lips or a logo can be checked properly.
 
+- Views: `iso`, `front34` (three-quarter from the front, +z), `rear34` (three-quarter from behind, -z), `front`, `back`, `left`, `right`, `top`, `current`.
+- `hide: ["stage", "floor"]` leaves named parts out of the picture; `distance: 3` puts the camera at that distance.
+- For close-ups the camera stays **outside** the model and zooms in, so you never look through a wall.
+
 ### Not possible yet
 
 - **Textures and printed pictures** (decals): patterns and logos still have to be built from shapes (e.g. `text` or `extrude` with a small `depth`, placed with `on`).
@@ -614,6 +626,8 @@ use fence length 6 posts 8 at 0 0 5
 use lamp height 3 at 5 0 5
 use rock size 1.5 variant 3 at -4 0 -4
 ```
+
+The wheel has more values: `style "star"` / `"y"` / `"disc"`, `tread 30` (grooves in the tyre), `brake 1` (brake disc and caliper, `caliper "red"`), `rim "silver"`. Its spokes face -x; for wheels on the other side add `rotate 0 180 0`.
 
 All parts and their values are listed under **⚙ Parts** in the app. Your own `define` works with `use` too (values by name). In the app, put the cursor inside a `define` and click **⚙ Parts → Save as my part**: it can then be used in every model.
 
@@ -714,6 +728,8 @@ Clay also understands German. Both can be mixed freely.
 - At most 20,000 shapes per model
 - `repeat` at most 100,000 times
 - Variables can't have the same name as a command (`cube`, `repeat`, `ring`, nor German ones like `farbe` or `höhe` …)
+- A variable may have the name of a color (`let orange = 2`), but then `color orange` uses the variable – the status bar warns about that.
+- `define` works for the whole block it is in, even before its line – but not inside other blocks. Put shared commands at the top level.
 
 ## 17. Error messages
 

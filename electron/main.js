@@ -91,6 +91,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Keep building at full speed while the user looks at Claude in another window
+      backgroundThrottling: false,
     },
   });
   // If the page never reports ready: show it anyway after a few seconds
@@ -308,7 +310,10 @@ function startBridge() {
   // Copy the MCP script to a fixed place (inside the app it is packed)
   try {
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    fs.writeFileSync(serverCopy(), fs.readFileSync(path.join(__dirname, 'mcp-server.js')));
+    // The copy has no package.json next to it: write the version into it
+    const src = fs.readFileSync(path.join(__dirname, 'mcp-server.js'), 'utf8')
+      .replace(/let VERSION = '[^']*';/, `let VERSION = '${CLAY_VERSION}';`);
+    fs.writeFileSync(serverCopy(), src);
   } catch (e) {
     console.error('Copy MCP script:', e);
   }
@@ -329,6 +334,7 @@ function startBridge() {
       let reply;
       try {
         const { method, params } = JSON.parse(body);
+        checkServerVersion(req.headers['x-claystudio-server']);
         reply = { result: await handleRpc(String(method), params || {}) };
       } catch (e) {
         reply = { error: e.message || String(e) };
@@ -372,8 +378,74 @@ ipcMain.on('mcp-response', (_e, { id, result, error }) => {
   if (error) p.reject(new Error(error)); else p.resolve(result);
 });
 
+// An old mcp-server.js (Claude started it before ClayStudio was updated) gets a warning
+let versionWarned = '';
+function checkServerVersion(v) {
+  if (!v || v === CLAY_VERSION || versionWarned === v) return;
+  versionWarned = v;
+  if (win) win.webContents.send('mcp-outdated', { server: v, app: CLAY_VERSION });
+}
+
+// --- Backups: the old code is saved before an agent replaces it ---------------
+const backupDir = () => path.join(app.getPath('userData'), 'backups');
+const safeName = (s) => String(s || 'Model').replace(/[^\w\-äöüÄÖÜß ]+/g, '_').trim().slice(0, 60) || 'Model';
+
+function saveBackup(scene, code) {
+  if (!code || !code.trim()) return null;
+  const dir = backupDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
+  const file = path.join(dir, `${safeName(scene)}-${stamp}.clay`);
+  // Same code as the newest backup: nothing to do
+  const list = listBackups();
+  if (list[0] && fs.readFileSync(path.join(dir, list[0].name), 'utf8') === code) return list[0].name;
+  fs.writeFileSync(file, code);
+  // Keep the newest 20
+  for (const old of listBackups().slice(20)) { try { fs.unlinkSync(path.join(dir, old.name)); } catch { /* ignore */ } }
+  return path.basename(file);
+}
+
+function listBackups() {
+  try {
+    return fs.readdirSync(backupDir()).filter((f) => f.endsWith('.clay'))
+      .map((name) => { const st = fs.statSync(path.join(backupDir(), name)); return { name, time: st.mtimeMs, bytes: st.size }; })
+      .sort((a, b) => b.time - a.time);
+  } catch { return []; }
+}
+
 async function handleRpc(method, params) {
   if (method === 'reference') return fs.readFileSync(path.join(ROOT, 'LANGUAGE.md'), 'utf8');
+  if (method === 'version') return { app: CLAY_VERSION };
+  if (method === 'set_code') {
+    // Save what is there now, so it can always be brought back
+    try {
+      const old = await askRenderer('peek_code', { scene: params.scene });
+      if (old && old.code) saveBackup(old.scene, old.code);
+    } catch { /* a new scene has no code yet */ }
+    return askRenderer(method, params);
+  }
+  if (method === 'close_scene') {
+    try {
+      const old = await askRenderer('peek_code', { scene: params.name });
+      if (old && old.code) saveBackup(old.scene, old.code);
+    } catch { /* ignore */ }
+    return askRenderer(method, params);
+  }
+  if (method === 'backups') {
+    return { dir: backupDir(), backups: listBackups().map((b) => ({ name: b.name, time: new Date(b.time).toISOString(), lines: fs.readFileSync(path.join(backupDir(), b.name), 'utf8').split('\n').length })) };
+  }
+  if (method === 'restore_backup') {
+    const list = listBackups();
+    const pick = params.name ? list.find((b) => b.name === String(params.name)) : list[0];
+    if (!pick) throw new Error(params.name ? `There is no backup "${params.name}". Call restore_backup without a name to list them.` : 'There are no backups yet.');
+    const code = fs.readFileSync(path.join(backupDir(), pick.name), 'utf8');
+    try {
+      const old = await askRenderer('peek_code', { scene: params.scene });
+      if (old && old.code && old.code !== code) saveBackup(old.scene, old.code);
+    } catch { /* ignore */ }
+    const r = await askRenderer('set_code', { code, scene: params.scene, label: 'restored ' + pick.name });
+    return { ...r, restored: pick.name };
+  }
   if (method === 'export') {
     const r = await askRenderer('export', { format: params.format, scene: params.scene });
     let target = params.path ? String(params.path) : path.join(app.getPath('documents'), 'ClayStudio');
@@ -426,6 +498,29 @@ function mcpSetup() {
 
 ipcMain.handle('mcp-info', () => mcpSetup());
 
+// How to start "claude" without a shell. claude.cmd (npm) is a small batch file
+// that runs node with cli.js – run that directly instead.
+function claudeCommand(found) {
+  if (!found) return null;
+  if (!/\.(cmd|bat)$/i.test(found)) return { file: found, pre: [] };
+  try {
+    const dir = path.dirname(found);
+    const text = fs.readFileSync(found, 'utf8');
+    const m = /"%(?:~?dp0)%\\?([^"]+?\.(?:js|mjs|exe))"/i.exec(text) || /%~?dp0%?\\?([^\s"]+?\.(?:js|mjs|exe))/i.exec(text);
+    if (m) {
+      const target = path.join(dir, m[1]);
+      if (fs.existsSync(target)) {
+        if (/\.exe$/i.test(target)) return { file: target, pre: [] };
+        const local = path.join(dir, 'node.exe');
+        const node = fs.existsSync(local) ? local : which('node');
+        if (node) return { file: node, pre: [target] };
+      }
+    }
+  } catch { /* fall through */ }
+  const exe = found.replace(/\.(cmd|bat)$/i, '.exe');
+  return fs.existsSync(exe) ? { file: exe, pre: [] } : null;
+}
+
 function claudeDesktopConfigs() {
   const home = require('os').homedir();
   if (process.platform === 'darwin') return [path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')];
@@ -468,18 +563,20 @@ ipcMain.handle('mcp-install', (_e, target) => {
       return { ok: true, message: `Added ✓ (${written.join(', ')}). Now fully quit and restart Claude Desktop.` };
     }
     if (target === 'code') {
-      const cli = setup.claudeCli;
-      if (!cli) return { ok: false, message: 'The "claude" command was not found.' };
-      const useShell = /\.cmd$/i.test(cli);
-      const quote = (s) => (useShell ? `"${s}"` : s);
-      const run = (args) => spawnSync(useShell ? `"${cli}"` : cli, args.map(quote), { encoding: 'utf8', windowsHide: true, shell: useShell, timeout: 30000 });
+      const cli = claudeCommand(setup.claudeCli);
+      if (!cli) return { ok: false, message: 'The "claude" command was not found. Install Claude Code, or copy the command below into a terminal.' };
+      // Arguments go straight to the program as a list: no shell, no quoting problems
+      const run = (args) => spawnSync(cli.file, [...cli.pre, ...args], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
       run(['mcp', 'remove', 'claystudio', '--scope', 'user']);
       const args = ['mcp', 'add', 'claystudio', '--scope', 'user'];
       if (setup.server.env) args.push('-e', 'ELECTRON_RUN_AS_NODE=1');
       args.push('--', setup.server.command, ...setup.server.args);
       const r = run(args);
       if (r.status !== 0) return { ok: false, message: 'That didn\'t work: ' + (r.stderr || r.stdout || r.error || '').toString().trim().slice(0, 300) };
-      return { ok: true, message: 'Added ✓ Check with /mcp in Claude Code – claystudio will be listed there.' };
+      const check = run(['mcp', 'get', 'claystudio']);
+      const out = String(check.stdout || '') + String(check.stderr || '');
+      if (check.status !== 0 || !/claystudio/i.test(out)) return { ok: false, message: 'Added, but "claude mcp get claystudio" does not list it: ' + out.trim().slice(0, 300) };
+      return { ok: true, message: 'Added and checked ✓ Now start a NEW Claude Code session – only new sessions see the ClayStudio tools.' };
     }
   } catch (e) {
     return { ok: false, message: 'Error: ' + e.message };

@@ -44,21 +44,21 @@
     tube: [1, 1], top: [1, 1], segments: [1, 1], round: [1, 1],
     color: [1, 3], material: [1, 1], opacity: [1, 1],
     name: [1, 1], align: [1, 1], aim: [1, 3], on: [1, 1], offset: [1, 1],
-    profile: [2, 2], facing: [1, 3], detail: [1, 1], caps: [1, 1],
+    profile: [2, 2], facing: [1, 3], detail: [1, 1], caps: [0, 1], along: [3, 3], crease: [0, 1],
     bend: [1, 1], twist: [1, 1], taper: [1, 1],
   };
   // Properties whose value is a word or text, not a number
   const WORD_PROPS = ['name', 'align', 'on'];
 
-  const PLACE_PROPS = ['name', 'aim', 'on', 'offset'];
+  const PLACE_PROPS = ['name', 'aim', 'on', 'offset', 'along'];
   const COMMON_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'size', ...PLACE_PROPS];
   const GROUP_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', ...PLACE_PROPS];
   const SHAPE_PROPS = {
-    text: ['depth', 'round', 'align'],
+    text: ['depth', 'round', 'align', 'facing'],
     lathe: ['segments'],
     extrude: ['depth', 'round'],
     pipe: ['radius', 'segments', 'profile', 'facing'],
-    loft: ['segments', 'caps'],
+    loft: ['segments', 'caps', 'round'],
     cube: ['width', 'height', 'depth', 'round'],
     box: ['width', 'height', 'depth', 'round'],
     sphere: ['radius', 'segments'],
@@ -420,7 +420,7 @@
   }
 
   function tokenize(src) {
-    const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)|(<=|>=|==|!=|[-+*/%^(),<>=\[\]]))/y;
+const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![\wÄÖÜäöüß]))|([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)|(<=|>=|==|!=|[-+*/%^(),<>=\[\]]))/y;
     const out = [];
     while (re.lastIndex < src.length) {
       const start = re.lastIndex;
@@ -432,8 +432,9 @@
       }
       if (m[1] !== undefined) out.push({ t: 'num', v: parseFloat(m[1]) });
       else if (m[2] !== undefined) out.push({ t: 'str', v: m[2] });
-      else if (m[3] !== undefined) out.push({ t: 'id', v: m[3] });
-      else out.push({ t: 'op', v: m[4] });
+      else if (m[3] !== undefined) out.push({ t: 'str', v: m[3] });
+      else if (m[4] !== undefined) out.push({ t: 'id', v: m[4] });
+      else out.push({ t: 'op', v: m[5] });
     }
     return out;
   }
@@ -1063,21 +1064,25 @@
   }
   const mul3 = (A, B) => A.map((row) => [0, 1, 2].map((c) => row[0] * B[0][c] + row[1] * B[1][c] + row[2] * B[2][c]));
 
-  // Turns the local up axis (y) towards dir, then applies the own rotation
-  function aimRotation(dir, rotation) {
+  // Turns one local axis (y for aim, z for text facing) towards dir. The local x axis
+  // points along "alongDir" (laid onto the surface) – without it, as close as possible
+  // to the world x axis (world z when dir itself points along x).
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  function frameTowards(dir, alongDir, axis) {
     const d = unit(dir);
     if (!d) throw new ClayError('"aim" needs a direction that is not 0 0 0.');
-    const c = d[1];
-    let A;
-    if (c < -0.9999999) A = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
-    else {
-      const [vx, vy, vz] = [d[2], 0, -d[0]];
-      const K = [[0, -vz, vy], [vz, 0, -vx], [-vy, vx, 0]];
-      const K2 = mul3(K, K);
-      const f = 1 / (1 + c);
-      A = [0, 1, 2].map((r) => [0, 1, 2].map((q) => (r === q ? 1 : 0) + K[r][q] + K2[r][q] * f));
-    }
-    return eulerFrom(mul3(A, Mat.rot3(rotation)));
+    const flat = (h) => { const k = dot3(h, d); return unit([h[0] - d[0] * k, h[1] - d[1] * k, h[2] - d[2] * k]); };
+    let x = alongDir ? flat(alongDir) : null;
+    if (alongDir && !x) throw new ClayError('"along" must not point the same way as the surface normal.');
+    if (!x) x = Math.abs(d[0]) < 0.99 ? flat([1, 0, 0]) : flat([0, 0, d[0] > 0 ? -1 : 1]);
+    // Columns are where the local x, y, z axes point
+    let X, Y, Z;
+    if (axis === 'z') { Z = d; X = x; Y = cross3(Z, X); } else { Y = d; X = x; Z = cross3(X, Y); }
+    return [[X[0], Y[0], Z[0]], [X[1], Y[1], Z[1]], [X[2], Y[2], Z[2]]];
+  }
+  function aimRotation(dir, rotation, alongDir = null) {
+    return eulerFrom(mul3(frameTowards(dir, alongDir, 'y'), Mat.rot3(rotation)));
   }
   function combineRotation(base, extra) {
     return eulerFrom(mul3(Mat.rot3(base), Mat.rot3(extra)));
@@ -1127,7 +1132,11 @@
     switch (n.shape) {
       case 'cube': case 'box': return sdBox(x, y, z, d.width / 2, d.height / 2, d.depth / 2, d.round || 0);
       case 'sphere': return Math.hypot(x, y, z) - d.radius;
-      case 'gem': return Math.hypot(x, y, z) - d.radius * 0.8;
+      case 'gem': {
+        let m = -Infinity;
+        for (const nrm of GEM_NORMALS) m = Math.max(m, nrm[0] * x + nrm[1] * y + nrm[2] * z);
+        return m - d.radius * 0.7946544722917661;
+      }
       case 'cylinder': return sdCone(x, y, z, d.height / 2, d.radius, d.top ?? d.radius);
       case 'cone': return sdCone(x, y, z, d.height / 2, d.radius, 0);
       case 'pyramid': return sdCone(x, y, z, d.height / 2, d.width * 0.6, 0);
@@ -1144,20 +1153,298 @@
         return Math.min(Math.max(a, b), 0) + len2(Math.max(a, 0), Math.max(b, 0));
       }
       case 'pipe': {
+        if (d.profile) return sdFlatPipe(n, p);
         let best = Infinity;
         const r = (q) => (q.length > 3 && !n.dims.profile ? q[3] : d.radius);
         for (let i = 1; i < n.points.length; i++) best = Math.min(best, sdSegment(p, n.points[i - 1], n.points[i], r(n.points[i - 1]), r(n.points[i])));
         return best;
       }
-      case 'loft': {
-        let best = Infinity;
-        const c = n.sections.map((sec) => sec.center);
-        const r = n.sections.map((sec) => sec.radius);
-        for (let i = 1; i < c.length; i++) best = Math.min(best, sdSegment(p, c[i - 1], c[i], r[i - 1], r[i]));
-        return best;
-      }
+      case 'loft': return loftField(n)(p);
     }
     return Math.hypot(x, y, z) - 0.5;
+  }
+
+  // Faces of the gem (an icosahedron, like in the 3D view)
+  const GEM_NORMALS = (() => {
+    const t = (1 + Math.sqrt(5)) / 2;
+    const v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]];
+    const f = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
+    const out = [];
+    for (let i = 0; i < f.length; i += 3) out.push(unit([0, 1, 2].map((k) => v[f[i]][k] + v[f[i + 1]][k] + v[f[i + 2]][k])));
+    return out;
+  })();
+
+  // Flat strap (pipe profile w t): a thin box along every piece of the path
+  function sdFlatPipe(n, p) {
+    const d = n.dims, pts = n.points;
+    const base = d.profile[0];
+    let best = Infinity;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const T = unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+      if (!T) continue;
+      const hint = d.facing || (Math.abs(T[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
+      const k = dot3(hint, T);
+      const N = unit([hint[0] - T[0] * k, hint[1] - T[1] * k, hint[2] - T[2] * k]) || [0, 1, 0];
+      const B = cross3(T, N);
+      const wa = a.length > 3 ? a[3] : base, wb = b.length > 3 ? b[3] : base;
+      const w = (wa + wb) / 2;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      const q = [p[0] - (a[0] + b[0]) / 2, p[1] - (a[1] + b[1]) / 2, p[2] - (a[2] + b[2]) / 2];
+      best = Math.min(best, sdBox(dot3(q, B), dot3(q, N), dot3(q, T), w / 2, (d.profile[1] * (w / base)) / 2, len / 2 + w * 0.01, 0));
+    }
+    return best;
+  }
+
+  // --- Loft: the same surface the 3D view builds, measured exactly -------------------
+
+  // A section outline with "count" evenly spaced points, counter-clockwise from +x
+  function resampleLoop(points, count) {
+    let pts = points.map((q) => [q[0], q[1]]);
+    let area = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, z1] = pts[i], [x2, z2] = pts[(i + 1) % pts.length];
+      area += x1 * z2 - x2 * z1;
+    }
+    if (area > 0) pts.reverse();
+    const cx = pts.reduce((a, q) => a + q[0], 0) / pts.length;
+    const cz = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+    let best = 0, bestA = Infinity;
+    pts.forEach((q, i) => { const a = Math.abs(Math.atan2(q[1] - cz, q[0] - cx)); if (a < bestA) { bestA = a; best = i; } });
+    pts = [...pts.slice(best), ...pts.slice(0, best)];
+    const lens = [0];
+    for (let i = 1; i <= pts.length; i++) {
+      const [x1, z1] = pts[i - 1], [x2, z2] = pts[i % pts.length];
+      lens.push(lens[i - 1] + Math.hypot(x2 - x1, z2 - z1));
+    }
+    const total = lens[pts.length] || 1;
+    const out = [];
+    let k = 0;
+    for (let i = 0; i < count; i++) {
+      const want = (i / count) * total;
+      while (k < pts.length - 1 && lens[k + 1] < want) k++;
+      const t = (want - lens[k]) / ((lens[k + 1] - lens[k]) || 1);
+      const [x1, z1] = pts[k], [x2, z2] = pts[(k + 1) % pts.length];
+      out.push([x1 + (x2 - x1) * t, z1 + (z2 - z1) * t]);
+    }
+    return out;
+  }
+
+  const ringCenter = (ring) => ring.reduce((a, v) => [a[0] + v[0] / ring.length, a[1] + v[1] / ring.length, a[2] + v[2] / ring.length], [0, 0, 0]);
+
+  // All rings of the loft surface (Catmull-Rom between the sections; "crease" sections
+  // make a sharp edge; "round" rounds the edges of both ends)
+  const ringCache = new WeakMap();
+  function loftRings(n) {
+    if (ringCache.has(n)) return ringCache.get(n);
+    const count = n.dims.segments || 48;
+    const secs = n.sections;
+    const rings = secs.map((sec) => {
+      const m = Mat.compose(sec.position, sec.rotation, sec.scale);
+      return resampleLoop(sec.points, count).map(([x, z]) => Mat.point(m, [x, 0, z]));
+    });
+    const sub = rings.length > 2 ? 6 : 1;
+    let all = [];
+    for (let r = 0; r < rings.length - 1; r++) {
+      const p0 = secs[r].crease ? rings[r] : rings[Math.max(0, r - 1)];
+      const p1 = rings[r], p2 = rings[r + 1];
+      const p3 = secs[r + 1].crease ? rings[r + 1] : rings[Math.min(rings.length - 1, r + 2)];
+      for (let st = 0; st < sub; st++) {
+        const t = st / sub, t2 = t * t, t3 = t2 * t;
+        all.push(p1.map((_, i) => [0, 1, 2].map((ax) => {
+          const a = p0[i][ax], b = p1[i][ax], c = p2[i][ax], e = p3[i][ax];
+          return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - e) * t2 + (-a + 3 * b - 3 * c + e) * t3);
+        })));
+      }
+    }
+    all.push(rings[rings.length - 1]);
+    const r = n.dims.round || 0;
+    if (r > 0 && n.dims.caps) all = roundLoftEnds(all, r);
+    ringCache.set(n, all);
+    return all;
+  }
+
+  // Rounded edges at both ends: the end ring shrinks by r while the rings before it
+  // follow a quarter circle, so the length of the loft stays the same
+  function roundLoftEnds(all, r) {
+    const fillet = (rings) => {
+      const end = rings[0];
+      const c = ringCenter(end);
+      // Direction into the loft
+      const T = unit(ringCenter(rings[Math.min(rings.length - 1, 1)]).map((v, i) => v - c[i])) || [0, 1, 0];
+      const keep = rings.filter((ring) => dot3(ringCenter(ring).map((v, i) => v - c[i]), T) > r * 1.01);
+      const steps = 6;
+      const out = [];
+      for (let j = steps; j >= 0; j--) {
+        const th = (j / steps) * Math.PI / 2;
+        const back = r * (1 - Math.sin(th)), shrink = r * (1 - Math.cos(th));
+        out.push(end.map((v) => {
+          const to = unit([c[0] - v[0], c[1] - v[1], c[2] - v[2]]) || [0, 0, 0];
+          const sh = Math.min(shrink, Math.hypot(c[0] - v[0], c[1] - v[1], c[2] - v[2]) * 0.95);
+          return [v[0] + T[0] * back + to[0] * sh, v[1] + T[1] * back + to[1] * sh, v[2] + T[2] * back + to[2] * sh];
+        }));
+      }
+      return [...out, ...keep];
+    };
+    const start = fillet(all);
+    return fillet(start.reverse()).reverse();
+  }
+
+  // Triangles of the loft, the same as in the 3D view
+  function loftTriangles(n) {
+    const all = loftRings(n);
+    const count = all[0].length;
+    const pos = [];
+    for (const ring of all) for (const v of ring) pos.push(v[0], v[1], v[2]);
+    const idx = [];
+    for (let r = 0; r < all.length - 1; r++) {
+      for (let i = 0; i < count; i++) {
+        const a = r * count + i, b = r * count + ((i + 1) % count), c = a + count, e = b + count;
+        idx.push(a, c, b, b, c, e);
+      }
+    }
+    const P = (i) => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
+    const faceNormal = (a, b, c) => { const A = P(a), B = P(b), C = P(c); return cross3([B[0] - A[0], B[1] - A[1], B[2] - A[2]], [C[0] - A[0], C[1] - A[1], C[2] - A[2]]); };
+    // The sides point outwards: sum over all side faces of (normal · direction away from the ring's middle)
+    let out = 0;
+    for (let r = 0; r < all.length - 1; r++) {
+      const c = ringCenter(all[r]);
+      for (let i = 0; i < count; i++) {
+        const t = 6 * (r * count + i);
+        const nv = faceNormal(idx[t], idx[t + 1], idx[t + 2]);
+        const v = P(idx[t]);
+        out += dot3(nv, [v[0] - c[0], v[1] - c[1], v[2] - c[2]]);
+      }
+    }
+    if (out < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+    // Caps point away from the rest of the loft
+    if (n.dims.caps) {
+      for (const [ri, ni] of [[0, Math.min(1, all.length - 1)], [all.length - 1, Math.max(0, all.length - 2)]]) {
+        const c = ringCenter(all[ri]);
+        const inward = ringCenter(all[ni]);
+        const ci = pos.length / 3;
+        pos.push(c[0], c[1], c[2]);
+        const tris = [];
+        for (let i = 0; i < count; i++) tris.push([ci, ri * count + i, ri * count + ((i + 1) % count)]);
+        let sum = [0, 0, 0];
+        for (const [a, b, d] of tris) { const nv = faceNormal(a, b, d); sum = [sum[0] + nv[0], sum[1] + nv[1], sum[2] + nv[2]]; }
+        const flip = dot3(sum, [c[0] - inward[0], c[1] - inward[1], c[2] - inward[2]]) < 0;
+        for (const [a, b, d] of tris) if (flip) idx.push(a, d, b); else idx.push(a, b, d);
+      }
+    }
+    return { pos, idx };
+  }
+
+  // Distance to a triangle mesh with a bounding-box tree; the sign comes from the
+  // smooth (vertex) normal at the closest point
+  function meshField(pos, idx, closed) {
+    const T = idx.length / 3;
+    const vn = new Float64Array(pos.length);
+    for (let t = 0; t < T; t++) {
+      const a = idx[3 * t] * 3, b = idx[3 * t + 1] * 3, c = idx[3 * t + 2] * 3;
+      const e1 = [pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2]];
+      const e2 = [pos[c] - pos[a], pos[c + 1] - pos[a + 1], pos[c + 2] - pos[a + 2]];
+      const fn = cross3(e1, e2);
+      for (const v of [a, b, c]) { vn[v] += fn[0]; vn[v + 1] += fn[1]; vn[v + 2] += fn[2]; }
+    }
+    const order = Array.from({ length: T }, (_, i) => i);
+    const cen = (t) => [0, 1, 2].map((k) => (pos[idx[3 * t] * 3 + k] + pos[idx[3 * t + 1] * 3 + k] + pos[idx[3 * t + 2] * 3 + k]) / 3);
+    const cents = order.map(cen);
+    const nodes = [];
+    const build = (start, end) => {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = start; i < end; i++) {
+        const t = order[i];
+        for (let v = 0; v < 3; v++) for (let k = 0; k < 3; k++) {
+          const x = pos[idx[3 * t + v] * 3 + k];
+          if (x < lo[k]) lo[k] = x;
+          if (x > hi[k]) hi[k] = x;
+        }
+      }
+      const id = nodes.length;
+      const node = { lo, hi, start, end, left: -1, right: -1 };
+      nodes.push(node);
+      if (end - start > 8) {
+        const ax = [0, 1, 2].reduce((m, k) => (hi[k] - lo[k] > hi[m] - lo[m] ? k : m), 0);
+        const part = order.slice(start, end).sort((p, q) => cents[p][ax] - cents[q][ax]);
+        for (let i = start; i < end; i++) order[i] = part[i - start];
+        const mid = (start + end) >> 1;
+        node.left = build(start, mid);
+        node.right = build(mid, end);
+      }
+      return id;
+    };
+    build(0, T);
+    // Closest point on a triangle (Ericson), with the weights of the three corners
+    const closest = (p, t, out) => {
+      const ia = idx[3 * t] * 3, ib = idx[3 * t + 1] * 3, ic = idx[3 * t + 2] * 3;
+      const ax = pos[ia], ay = pos[ia + 1], az = pos[ia + 2];
+      const abx = pos[ib] - ax, aby = pos[ib + 1] - ay, abz = pos[ib + 2] - az;
+      const acx = pos[ic] - ax, acy = pos[ic + 1] - ay, acz = pos[ic + 2] - az;
+      const apx = p[0] - ax, apy = p[1] - ay, apz = p[2] - az;
+      const d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
+      let u, v, w;
+      if (d1 <= 0 && d2 <= 0) { u = 1; v = 0; w = 0; } else {
+        const bpx = p[0] - pos[ib], bpy = p[1] - pos[ib + 1], bpz = p[2] - pos[ib + 2];
+        const d3 = abx * bpx + aby * bpy + abz * bpz, d4 = acx * bpx + acy * bpy + acz * bpz;
+        const cpx = p[0] - pos[ic], cpy = p[1] - pos[ic + 1], cpz = p[2] - pos[ic + 2];
+        const d5 = abx * cpx + aby * cpy + abz * cpz, d6 = acx * cpx + acy * cpy + acz * cpz;
+        const vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+        if (d3 >= 0 && d4 <= d3) { u = 0; v = 1; w = 0; }
+        else if (d6 >= 0 && d5 <= d6) { u = 0; v = 0; w = 1; }
+        else if (vc <= 0 && d1 >= 0 && d3 <= 0) { const s1 = d1 / (d1 - d3); u = 1 - s1; v = s1; w = 0; }
+        else if (vb <= 0 && d2 >= 0 && d6 <= 0) { const s1 = d2 / (d2 - d6); u = 1 - s1; v = 0; w = s1; }
+        else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const s1 = (d4 - d3) / ((d4 - d3) + (d5 - d6)); u = 0; v = 1 - s1; w = s1; }
+        else { const den = 1 / (va + vb + vc); v = vb * den; w = vc * den; u = 1 - v - w; }
+      }
+      out[0] = ax + abx * v + acx * w; out[1] = ay + aby * v + acy * w; out[2] = az + abz * v + acz * w;
+      out[3] = u; out[4] = v; out[5] = w;
+      return (p[0] - out[0]) ** 2 + (p[1] - out[1]) ** 2 + (p[2] - out[2]) ** 2;
+    };
+    const tmp = new Float64Array(6), best = new Float64Array(6);
+    const stack = [];
+    return (p) => {
+      let bestD = Infinity, bestT = -1;
+      stack.length = 0;
+      stack.push(0);
+      while (stack.length) {
+        const nd = nodes[stack.pop()];
+        let bd = 0;
+        for (let k = 0; k < 3; k++) {
+          const e = p[k] < nd.lo[k] ? nd.lo[k] - p[k] : p[k] > nd.hi[k] ? p[k] - nd.hi[k] : 0;
+          bd += e * e;
+        }
+        if (bd >= bestD) continue;
+        if (nd.left < 0) {
+          for (let i = nd.start; i < nd.end; i++) {
+            const t = order[i];
+            const dd = closest(p, t, tmp);
+            if (dd < bestD) { bestD = dd; bestT = t; best.set(tmp); }
+          }
+        } else {
+          stack.push(nd.left, nd.right);
+        }
+      }
+      const dist = Math.sqrt(bestD);
+      if (!closed) return dist - 0.001;
+      const ia = idx[3 * bestT] * 3, ib = idx[3 * bestT + 1] * 3, ic = idx[3 * bestT + 2] * 3;
+      const nx = vn[ia] * best[3] + vn[ib] * best[4] + vn[ic] * best[5];
+      const ny = vn[ia + 1] * best[3] + vn[ib + 1] * best[4] + vn[ic + 1] * best[5];
+      const nz = vn[ia + 2] * best[3] + vn[ib + 2] * best[4] + vn[ic + 2] * best[5];
+      const side = (p[0] - best[0]) * nx + (p[1] - best[1]) * ny + (p[2] - best[2]) * nz;
+      return side < 0 ? -dist : dist;
+    };
+  }
+
+  const loftFieldCache = new WeakMap();
+  function loftField(n) {
+    let f = loftFieldCache.get(n);
+    if (!f) {
+      const { pos, idx } = loftTriangles(n);
+      f = meshField(pos, idx, !!n.dims.caps);
+      loftFieldCache.set(n, f);
+    }
+    return f;
   }
 
   const sminK = (a, b, k) => {
@@ -1283,13 +1570,15 @@
     const { f, normal } = worldField(entry);
     let p = w.slice();
     const e = 1e-4 * (1 + Math.hypot(...p));
-    for (let i = 0; i < 24; i++) {
-      const d = f(p);
-      if (Math.abs(d) < 1e-6) break;
+    let d = f(p);
+    for (let i = 0; i < 48 && Math.abs(d) >= 1e-6; i++) {
       const nrm = normal(p, e);
-      p = [p[0] - nrm[0] * d, p[1] - nrm[1] * d, p[2] - nrm[2] * d];
+      // Smaller steps when the field is rough (e.g. near edges of cut shapes)
+      const step = i < 24 ? 1 : 0.5;
+      p = [p[0] - nrm[0] * d * step, p[1] - nrm[1] * d * step, p[2] - nrm[2] * d * step];
+      d = f(p);
     }
-    return { point: p, normal: normal(p, e) };
+    return { point: p, normal: normal(p, e), miss: Math.abs(d) };
   }
 
   // World center of a part (center of its own coordinate system)
@@ -1331,6 +1620,9 @@
       const frame = state.mat || Mat.identity();
       const target = Mat.point(frame, node.position);
       const hit = projectOnto(entry, target);
+      if (hit.miss > 0.01) {
+        warn(`"on ${props.on}" could not find the surface exactly: the part is ${hit.miss.toFixed(3)} away from it.`, node.line);
+      }
       const off = props.offset ? props.offset[0] : 0;
       const w = [hit.point[0] + hit.normal[0] * off, hit.point[1] + hit.normal[1] * off, hit.point[2] + hit.normal[2] * off];
       node.position = Mat.point(Mat.invert(frame), w).map((v) => Math.round(v * 1e6) / 1e6);
@@ -1344,7 +1636,9 @@
         if (!normalLocal) throw new ClayError('"aim out" only works together with "on", e.g.  on "head" aim out');
         dir = normalLocal;
       }
-      node.rotation = aimRotation(dir, node.rotation);
+      node.rotation = aimRotation(dir, node.rotation, props.along || null);
+    } else if (props.along) {
+      throw new ClayError('"along" only works together with "aim", e.g.  on "body" aim out along 0 0 1');
     }
   }
 
@@ -1382,7 +1676,11 @@
         args.push(next);
         i++;
       }
-      if (!args.length) throw new ClayError(`"${w}" needs ${min === 1 ? 'a value' : min + ' values'}.`);
+      if (!args.length) {
+        // Words that also work alone:  caps  crease
+        if (min === 0) { props[k] = [1]; continue; }
+        throw new ClayError(`"${w}" needs ${min === 1 ? 'a value' : min + ' values'}.`);
+      }
 
       if (k === 'color') props.color = resolveColor(args, env);
       else if (k === 'material') props.material = resolveMaterial(args[0], env);
@@ -1420,14 +1718,36 @@
   // ---------------------------------------------------------------------------
 
   const LIBRARY = {
-    wheel: { doc: 'Car or bike wheel, standing up, axle along x', src: `
-define wheel radius=0.5 width=0.25 spokes=6
+    wheel: { doc: 'Car or bike wheel, standing up, axle along x. style "star", "y" or "disc"; tread = number of tyre grooves (0 = smooth); brake 1 = brake disc and caliper. The spokes face -x, the brake +x: for wheels on the other side use rotate 0 180 0', src: `
+define wheel radius=0.5 width=0.25 spokes=6 style="star" tread=0 brake=0 caliper="red" rim="silver"
   group rotate 0 0 90
     torus radius (radius * 0.8) tube (radius * 0.2) scale 1 (width / (radius * 0.4)) 1 color #222222 material matte
-    torus radius (radius * 0.6) tube (radius * 0.05) scale 1 (width * 0.7 / (radius * 0.1)) 1 color silver material metal
-    cylinder radius (radius * 0.16) height (width * 0.8) color silver material metal
-    array spokes rotate 0 (360 / spokes) 0
-      box width (radius * 0.07) height (width * 0.25) depth (radius * 0.5) at 0 0 (radius * 0.36) color silver material metal
+    if tread > 0
+      array tread rotate 0 (360 / tread) 0
+        box width (radius * 0.05) height (width * 0.8) depth (radius * 0.04) at 0 0 (radius * 0.99) color #151515 material matte
+      end
+    end
+    torus radius (radius * 0.6) tube (radius * 0.05) scale 1 (width * 0.7 / (radius * 0.1)) 1 color rim material metal
+    cylinder radius (radius * 0.16) height (width * 0.8) color rim material metal
+    if style == "disc"
+      cylinder radius (radius * 0.58) height (width * 0.12) at 0 (width * 0.22) 0 color rim material metal
+      array spokes rotate 0 (360 / spokes) 0
+        cylinder radius (radius * 0.06) height (width * 0.14) at 0 (width * 0.23) (radius * 0.36) color #333333 material metal
+      end
+    else
+      array spokes rotate 0 (360 / spokes) 0
+        if style == "y"
+          box width (radius * 0.07) height (width * 0.22) depth (radius * 0.2) at 0 (width * 0.2) (radius * 0.24) color rim material metal
+          box width (radius * 0.05) height (width * 0.22) depth (radius * 0.26) at (radius * 0.06) (width * 0.2) (radius * 0.44) rotate 0 25 0 color rim material metal
+          box width (radius * 0.05) height (width * 0.22) depth (radius * 0.26) at (radius * -0.06) (width * 0.2) (radius * 0.44) rotate 0 -25 0 color rim material metal
+        else
+          box width (radius * 0.07) height (width * 0.25) depth (radius * 0.5) at 0 0 (radius * 0.36) color rim material metal
+        end
+      end
+    end
+    if brake > 0
+      cylinder radius (radius * 0.46) height (width * 0.07) at 0 (width * -0.12) 0 color #8a8a8a material metal
+      box width (radius * 0.2) height (width * 0.22) depth (radius * 0.3) at 0 (width * -0.12) (radius * 0.4) color caliper material shiny
     end
   end
 end` },
@@ -1682,8 +2002,15 @@ end` },
     return lines.join('\n') + '\nend'.repeat(depth);
   }
 
+  function warn(message, line) {
+    if (!state.warnings) return;
+    if (state.warnings.length < 50 && !state.warnings.some((w) => w.message === message && w.line === line)) state.warnings.push({ message, line });
+  }
+
   function run(src, opts = {}) {
     const ast = parse(src);
+    state.ast = ast;
+    state.warnings = [];
     state.rng = mulberry32(1);
     state.paramValues = opts.params || null;
     state.params = new Map();
@@ -1757,7 +2084,7 @@ end` },
       const m = Mat.compose(t.position, t.rotation, t.scale);
       const avgScale = (Math.abs(t.scale[0]) + Math.abs(t.scale[2])) / 2;
       const radius = points.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cz), 0) / points.length * avgScale;
-      ctx.loft.push(Object.assign({ points, center: Mat.point(m, [cx, 0, cz]), radius }, t));
+      ctx.loft.push(Object.assign({ points, center: Mat.point(m, [cx, 0, cz]), radius, crease: !!(props.crease && props.crease[0]) }, t));
     }
 
     // Runs a custom command (define) or a library part
@@ -1826,6 +2153,9 @@ end` },
           return;
         }
         case 'let':
+          if (CSS_COLORS.has(String(s.name).toLowerCase()) && !ctx.env.has(s.name)) {
+            warn(`"${s.name}" is also a color name. From here on, "color ${s.name}" uses your variable, not the color.`, s.line);
+          }
           ctx.env.set(s.name, evalExpr(s.expr, ctx.env));
           return;
         case 'seed':
@@ -1855,6 +2185,15 @@ end` },
           const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
           if (content !== null) node.text = content;
           if (props.align) node.dims.align = props.align;
+          if (props.facing) {
+            if (props.facing.length !== 3) throw new ClayError('"facing" needs a direction with 3 values, e.g.  facing 0 1 0  (text lying flat, readable from above)');
+            // The front of the text (local z) faces this way; the writing runs along x
+            const up = unit(props.facing);
+            if (!up) throw new ClayError('"facing" must not be 0 0 0.');
+            const along = props.along || (Math.abs(up[1]) > 0.99 ? [1, 0, 0] : null);
+            node.rotation = eulerFrom(mul3(frameTowards(up, along, 'z'), Mat.rot3(node.rotation)));
+            delete props.along;
+          }
           place(node, props);
           push(ctx, node);
           return;
@@ -2022,7 +2361,7 @@ end` },
         }
         case 'section': {
           if (!ctx.loft) throw new ClayError('"section" only works inside "loft".');
-          const props = readProps(s.words, 0, ctx.env, ['at', 'rotate', 'scale']);
+          const props = readProps(s.words, 0, ctx.env, ['at', 'rotate', 'scale', 'crease']);
           const c = child(ctx, { out: null, points: [], pointDim: 2, pointShape: 'section', loft: null });
           execBlock(s.body, c);
           addSection(ctx, c.points, props);
@@ -2040,7 +2379,7 @@ end` },
           if (vals.length === 1) vals.push(vals[0]);
           if (vals.length !== 2) throw new ClayError(`This is how it works:  ${s.shape} 0.4 0.3 at 0 1 0   (width and depth)`);
           if (vals[0] <= 0 || vals[1] <= 0) throw new ClayError(`The width and depth of "${s.shape}" must be greater than 0.`);
-          const props = readProps(s.words, i, ctx.env, s.shape === 'rect' ? ['at', 'rotate', 'scale', 'round'] : ['at', 'rotate', 'scale']);
+          const props = readProps(s.words, i, ctx.env, s.shape === 'rect' ? ['at', 'rotate', 'scale', 'round', 'crease'] : ['at', 'rotate', 'scale', 'crease']);
           const [w, d] = [vals[0] / 2, vals[1] / 2];
           const pts = [];
           if (s.shape === 'ellipse') {
@@ -2064,6 +2403,11 @@ end` },
           if (!holder) {
             const defs = [];
             for (let e = ctx.env; e; e = e.parent) for (const key of e.vars.keys()) if (key.startsWith('@')) defs.push(e.vars.get(key).name);
+            // A define with this name somewhere else (inside another block) is not visible here
+            let hidden = null;
+            const look = (list) => { for (const st of list || []) { if (hidden) return; if (st.k === 'define' && st.name.toLowerCase() === s.name.toLowerCase()) hidden = st; look(st.body); look(st.elseBody); } };
+            look(state.ast);
+            if (hidden) throw new ClayError(`"${s.name}" is defined in line ${hidden.line}, but inside another block, so it can't be used here. Move "define ${hidden.name}" out of that block (for example to the top level).`);
             throw new ClayError(`I don't know the command "${s.name}".${suggest(s.name, [...SHAPES, ...STATEMENT_WORDS, ...BLOCK_WORDS, ...Object.keys(ALIASES), ...defs])}`);
           }
           const def = holder.vars.get('@' + s.name.toLowerCase());
@@ -2280,7 +2624,7 @@ end` },
       walk(nodes);
     }
     state.named = new Map();
-    return { nodes, shapes, params: [...state.params.values()] };
+    return { nodes, shapes, params: [...state.params.values()], warnings: state.warnings };
   }
 
   // For indentation in the editor: does the line start a block?
@@ -2351,7 +2695,7 @@ end` },
   const Clay = {
     run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS, autoClose, LIBRARY,
     // For the editor: distance fields for "smooth" blocks
-    geom: { Mat, sdfNode, sminK, smoothField, color: () => fieldColor },
+    geom: { Mat, sdfNode, sminK, smoothField, loftRings, loftField, loftTriangles, color: () => fieldColor },
     SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
   };

@@ -165,7 +165,11 @@ check('on works through rotated groups', () => {
 });
 check('aim out points the up axis away from the surface', () => {
   const r = Clay.run('sphere radius 1 name ball\ncone on ball at 5 0 0 aim out');
-  assert(near(r.nodes[1].position, [1, 0, 0]) && near(r.nodes[1].rotation, [0, 0, -90]), JSON.stringify(r.nodes[1]));
+  const R = Clay.geom.Mat.rot3(r.nodes[1].rotation);
+  const up = [R[0][1], R[1][1], R[2][1]], x = [R[0][0], R[1][0], R[2][0]];
+  assert(near(r.nodes[1].position, [1, 0, 0]) && near(up, [1, 0, 0]), JSON.stringify(r.nodes[1]));
+  // Fixed rule: x stays level (here it points along -z)
+  assert(near(x, [0, 0, -1]), JSON.stringify(x));
 });
 check('surface() and surface_normal()', () => {
   const r = Clay.run('box width 2 height 2 depth 2 at 0 1 0 name b\nlet p = surface("b", vec(1, 0, 0))\nlet n = surface_normal("b", vec(0, 1, 0))\nsphere at p scale (n + 1)');
@@ -313,6 +317,67 @@ check('subdivide level too high', () => expectError('subdivide 9\n  cube\nend', 
 check('autoClose adds missing ends', () => {
   const out = Clay.autoClose('group\n  repeat 3\n    cube');
   assert(Clay.run(out).shapes === 3, out);
+});
+
+console.log('Surfaces and placing (1.0.5):');
+const flatLoft = (() => {
+  let src = 'loft name "body"\n';
+  for (let z = -8; z <= 8; z += 2) src += `  rect 2 0.4 round 0.1 at 0 0 ${z} rotate 90 0 0\n`;
+  return src + 'end\n';
+})();
+const placed = (src) => { const r = Clay.run(src); return { pos: r.nodes[r.nodes.length - 1].position, rot: r.nodes[r.nodes.length - 1].rotation, warnings: r.warnings }; };
+check('on a flat loft: top', () => { const p = placed(flatLoft + 'sphere on "body" at 0 5 0').pos; assert(near(p, [0, 0.2, 0], 0.01), p); });
+check('on a flat loft: side', () => { const p = placed(flatLoft + 'sphere on "body" at 5 0 0').pos; assert(near(p, [1, 0, 0], 0.01), p); });
+check('on a flat loft: ends', () => {
+  const a = placed(flatLoft + 'sphere on "body" at 0 0 -12').pos;
+  const b = placed(flatLoft + 'sphere on "body" at 0 0 12').pos;
+  assert(near(a, [0, 0, -8], 0.01) && near(b, [0, 0, 8], 0.01), JSON.stringify([a, b]));
+});
+check('on finds the surface without a warning', () => { assert(!placed(flatLoft + 'sphere on "body" at 0.9 0.5 7.9').warnings.length, 'warning'); });
+check('on warns when there is no surface', () => {
+  const w = placed('subtract name "gone"\n  sphere radius 1\n  sphere radius 2\nend\ncube size 0.1 on "gone" at 3 0 0').warnings;
+  assert(w.length === 1 && w[0].line === 5 && /could not find the surface/.test(w[0].message), JSON.stringify(w));
+});
+check('loft caps round keeps the length and rounds the edge', () => {
+  const r = Clay.run('loft name "b" caps round 0.1\n  rect 2 0.4 at 0 0 -2 rotate 90 0 0\n  rect 2 0.4 at 0 0 2 rotate 90 0 0\nend');
+  const f = Clay.geom.loftField(r.nodes[0]);
+  assert(Math.abs(f([0, 0, -2])) < 0.01, 'end moved: ' + f([0, 0, -2]));
+  assert(f([1, 0.2, -2]) > 0.02, 'corner still sharp: ' + f([1, 0.2, -2]));
+});
+check('section crease makes a sharp edge', () => {
+  const src = (c) => `loft\n  ellipse 1 1 at 0 0 0\n  ellipse 2 2 at 0 1 0 ${c}\n  ellipse 1 1 at 0 2 0\nend`;
+  const a = Clay.geom.loftRings(Clay.run(src('')).nodes[0]), b = Clay.geom.loftRings(Clay.run(src('crease')).nodes[0]);
+  // Just below the middle the creased loft is still narrower (straight line instead of a bulge)
+  assert(b[5][0][0] < a[5][0][0] - 0.01, a[5][0][0] + ' / ' + b[5][0][0]);
+});
+check('gem and flat pipe are measured by their real shape', () => {
+  const g = placed('gem radius 1 name "g"\nsphere radius 0.01 on "g" at 0 5 0').pos;
+  assert(g[1] < 0.95 && g[1] > 0.7, 'gem ' + g);
+  const p = placed('pipe profile 1 0.1 facing 0 1 0 name "strap"\n  point 0 0 -2\n  point 0 0 2\nend\nsphere radius 0.01 on "strap" at 0 3 0').pos;
+  assert(Math.abs(p[1] - 0.05) < 0.01, 'strap ' + p);
+});
+check('aim out along sets the x axis', () => {
+  const r = placed('sphere radius 1 name "s"\nbox on "s" at 5 0 0 aim out along 0 0 1');
+  const R = Clay.geom.Mat.rot3(r.rot);
+  assert(near([R[0][1], R[1][1], R[2][1]], [1, 0, 0]) && near([R[0][0], R[1][0], R[2][0]], [0, 0, 1]), JSON.stringify(r.rot));
+});
+check('text facing lies flat', () => {
+  const R = Clay.geom.Mat.rot3(Clay.run('text "7" facing 0 1 0').nodes[0].rotation);
+  assert(near([R[0][2], R[1][2], R[2][2]], [0, 1, 0]) && near([R[0][0], R[1][0], R[2][0]], [1, 0, 0]), JSON.stringify(R));
+});
+check('hex colors as values', () => {
+  const r = Clay.run('let paint = #e8740c\nlet list = [#ff0000, "blue"]\ncube color paint\nsphere color (list[0])');
+  assert(r.nodes[0].color === '#e8740c' && r.nodes[1].color === '#ff0000', JSON.stringify(r.nodes.map((n) => n.color)));
+});
+check('variable with a color name gives a warning', () => {
+  const w = Clay.run('let orange = 2\ncube size orange').warnings;
+  assert(w.length === 1 && /color name/.test(w[0].message), JSON.stringify(w));
+});
+check('define inside another block: clear message', () => expectError('repeat 2\n  spring\nend\nrepeat 1\n  define spring\n    cube\n  end\nend', 2, 'inside another block'));
+check('wheel with tread, style and brake', () => {
+  const plain = Clay.run('use wheel').shapes;
+  assert(Clay.run('use wheel style "y" tread 30 brake 1').shapes > plain + 30, 'not more parts');
+  assert(Clay.run('use wheel style "disc"').shapes > 0, 'disc');
 });
 
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');

@@ -53,6 +53,16 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
+**Precise and safe (1.0.5):**
+- **`on` measures the real surface** of lofts, gems, text and flat straps – lights land exactly on a car body. If a part can't be placed exactly, the status bar shows a warning with the line and the distance
+- **`aim out along 1 0 0`** chooses which way a part's x axis points; without it there is one fixed rule
+- **Lofts:** `caps round 0.05` rounds the ends, `crease` on a section makes a sharp body line
+- **Text:** `facing 0 1 0` lays it flat; inside `mirror` it stays readable
+- **Colors as values:** `let paint = #e8740c`; a warning when a variable has a color's name
+- **`use wheel`** with `style "y"`/`"disc"`, `tread`, `brake` (disc + caliper)
+- **Undo per scene:** Ctrl+Z only ever touches the scene you are in
+- **Backups:** before Claude replaces or closes a scene, the old code is saved (last 20 per scene)
+
 **App:**
 - The model rebuilds instantly as you type
 - Error messages with tips (`Did you mean "sphere"?`)
@@ -73,9 +83,13 @@ Claude can use ClayStudio directly: write code, read errors, **look at the model
 
 1. Open ClayStudio → click **✦ Claude** at the top (or menu *Claude → Connect Claude*)
 2. Click **Add automatically** for Claude Desktop or Claude Code
-3. Restart Claude Desktop – then ask something like: *"Build me a castle with four towers in ClayStudio."*
+3. **Start a new Claude session** (restart Claude Desktop, or open a new chat in Claude Code) – an already running session doesn't see the new tools. Then ask something like: *"Build me a castle with four towers in ClayStudio."*
 
-Tools for Claude: `language_reference`, `get_code`, `set_code`, `edit_code`, `screenshot` (multiple views), `get_scene`, `get_example`, `export_model`.
+The button runs `claude mcp add` for you and checks the result with `claude mcp get claystudio`.
+
+Tools for Claude: `language_reference`, `get_code`, `set_code`, `edit_code` (also several edits at once), `wait_build`, `screenshot` (views like `front34`/`rear34`, `hide`, `focus`, close-ups), `get_scene` (filter by name, line or area), `get_example`, `export_model`, `open_scene`, `close_scene`, `rename_scene`, `restore_backup`.
+
+**Working side by side:** every Claude connection remembers its scene. Claude can change a scene in the background while you work in another tab – your tab is never switched. Every answer names the scene, the build number and how long the build took. Big models no longer time out: the code is saved at once and Claude can wait for the build with `wait_build`. Backups of replaced code are in `%APPDATA%\ClayStudio\backups`. In the Claude dialog you can turn off the "grow step by step" animation.
 Everything stays on your computer (connection via 127.0.0.1 with a secret key). If ClayStudio is closed, Claude starts it.
 
 Manual setup (installed version):

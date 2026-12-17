@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('claystudio', {
   // Claude (MCP)
   mcpInfo: () => ipcRenderer.invoke('mcp-info'),
   mcpInstall: (target) => ipcRenderer.invoke('mcp-install', target),
+  onMcpOutdated: (cb) => ipcRenderer.on('mcp-outdated', (_e, info) => cb(info)),
   onMcpRequest: (handler) => ipcRenderer.on('mcp-request', async (_e, { id, method, params }) => {
     try {
       const result = await handler(method, params || {});

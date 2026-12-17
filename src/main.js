@@ -279,7 +279,16 @@ function mirroredCopy(inner, sx, sy, sz) {
   const copy = new THREE.Group();
   const m = new THREE.Matrix4().makeScale(sx, sy, sz);
   for (const mesh of meshesOf(inner)) {
-    const g = bakedGeometry(mesh, m.clone().multiply(mesh.matrixWorld));
+    const mat = m.clone().multiply(mesh.matrixWorld);
+    if (mesh.name === 'text') {
+      // Text stays readable on the mirrored side: flip it once more around its own middle
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const cx = (mesh.geometry.boundingBox.min.x + mesh.geometry.boundingBox.max.x) / 2;
+      mat.multiply(new THREE.Matrix4().makeTranslation(cx, 0, 0))
+        .multiply(new THREE.Matrix4().makeScale(-1, 1, 1))
+        .multiply(new THREE.Matrix4().makeTranslation(-cx, 0, 0));
+    }
+    const g = bakedGeometry(mesh, mat);
     const c = setupMesh(new THREE.Mesh(g, mesh.material), mesh.castShadow);
     c.userData.line = mesh.userData.line;
     // Clicking the mirrored copy selects the original
@@ -443,100 +452,24 @@ function pipeGeometry(n) {
 
 // --- Loft: a skin over several cross-sections -----------------------------------
 
-function resampleLoop(points, count) {
-  // Counter-clockwise when seen from above, starting at the point most in +x
-  let pts = points.map((p) => [p[0], p[1]]);
-  let area = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const [x1, z1] = pts[i], [x2, z2] = pts[(i + 1) % pts.length];
-    area += x1 * z2 - x2 * z1;
-  }
-  if (area > 0) pts.reverse();
-  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
-  const cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-  let best = 0, bestA = Infinity;
-  pts.forEach((p, i) => { const a = Math.abs(Math.atan2(p[1] - cz, p[0] - cx)); if (a < bestA) { bestA = a; best = i; } });
-  pts = [...pts.slice(best), ...pts.slice(0, best)];
-  const lens = [0];
-  for (let i = 1; i <= pts.length; i++) {
-    const [x1, z1] = pts[i - 1], [x2, z2] = pts[i % pts.length];
-    lens.push(lens[i - 1] + Math.hypot(x2 - x1, z2 - z1));
-  }
-  const total = lens[pts.length] || 1;
-  const out = [];
-  let k = 0;
-  for (let i = 0; i < count; i++) {
-    const want = (i / count) * total;
-    while (k < pts.length - 1 && lens[k + 1] < want) k++;
-    const t = (want - lens[k]) / ((lens[k + 1] - lens[k]) || 1);
-    const [x1, z1] = pts[k], [x2, z2] = pts[(k + 1) % pts.length];
-    out.push([x1 + (x2 - x1) * t, z1 + (z2 - z1) * t]);
-  }
-  return out;
-}
-
 function loftGeometry(n) {
-  const count = n.dims.segments || 48;
-  const rings = n.sections.map((s) => {
-    const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(...s.position),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(s.rotation[0] * DEG, s.rotation[1] * DEG, s.rotation[2] * DEG)),
-      new THREE.Vector3(...s.scale));
-    return resampleLoop(s.points, count).map(([x, z]) => new THREE.Vector3(x, 0, z).applyMatrix4(m));
-  });
-  // Smooth in-between rings (Catmull-Rom through the sections)
-  const sub = rings.length > 2 ? 6 : 1;
-  const all = [];
-  for (let r = 0; r < rings.length - 1; r++) {
-    for (let s = 0; s < sub; s++) {
-      const t = s / sub;
-      const p0 = rings[Math.max(0, r - 1)], p1 = rings[r], p2 = rings[r + 1], p3 = rings[Math.min(rings.length - 1, r + 2)];
-      all.push(p1.map((_, i) => {
-        const v = new THREE.Vector3();
-        for (const ax of ['x', 'y', 'z']) {
-          const a = p0[i][ax], b = p1[i][ax], c = p2[i][ax], d = p3[i][ax];
-          v[ax] = 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
-        }
-        return v;
-      }));
-    }
-  }
-  all.push(rings[rings.length - 1]);
-  const pos = [], idx = [];
-  for (const ring of all) for (const v of ring) pos.push(v.x, v.y, v.z);
-  for (let r = 0; r < all.length - 1; r++) {
-    for (let i = 0; i < count; i++) {
-      const a = r * count + i, b = r * count + ((i + 1) % count), c = a + count, d = b + count;
-      idx.push(a, c, b, b, c, d);
-    }
-  }
+  // The same triangles that clay.js uses to measure the surface (for "on", bevel …)
+  const { pos, idx } = Clay.geom.loftTriangles(n);
+  const p = pos.slice();
+  const ix = idx.slice();
   if (n.dims.caps) {
-    for (const [ri, flip] of [[0, true], [all.length - 1, false]]) {
-      const ring = all[ri];
-      const c = ring.reduce((acc, v) => acc.add(v), new THREE.Vector3()).divideScalar(ring.length);
-      const ci = pos.length / 3;
-      pos.push(c.x, c.y, c.z);
-      for (let i = 0; i < count; i++) {
-        const a = ri * count + i, b = ri * count + ((i + 1) % count);
-        if (flip) idx.push(ci, b, a); else idx.push(ci, a, b);
-      }
+    // The caps get their own corner points, so the edge between cap and side stays sharp
+    const count = Clay.geom.loftRings(n)[0].length;
+    const copies = new Map();
+    for (let t = ix.length - 6 * count; t < ix.length; t++) {
+      const v = ix[t];
+      if (!copies.has(v)) { copies.set(v, p.length / 3); p.push(p[3 * v], p[3 * v + 1], p[3 * v + 2]); }
+      ix[t] = copies.get(v);
     }
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  // Faces should point outwards: check the signed volume
-  let vol = 0;
-  for (let i = 0; i < idx.length; i += 3) {
-    const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
-    vol += pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1])
-      - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c])
-      + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c]);
-  }
-  if (vol < 0) {
-    for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
-    g.setIndex(idx);
-  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setIndex(ix);
   g.computeVertexNormals();
   return g;
 }
@@ -1086,7 +1019,9 @@ function setOrtho(on) {
 const VIEWS = {
   front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0],
   top: [0, 1, 0.0001], bottom: [0, -1, 0.0001], iso: [1, 0.7, 1.3],
+  front34: [1, 0.45, 1.6], rear34: [-1, 0.45, -1.6],
 };
+const PERSPECTIVE_VIEWS = ['iso', 'front34', 'rear34'];
 
 function setView(name, opposite = false) {
   const dir = new THREE.Vector3(...VIEWS[name]).normalize();
@@ -1095,8 +1030,8 @@ function setView(name, opposite = false) {
   camera.position.copy(controls.target).addScaledVector(dir, dist);
   camera.lookAt(controls.target);
   // Like Blender: front/right/top automatically without perspective
-  setOrtho(name !== 'iso');
-  autoOrtho = name !== 'iso';
+  setOrtho(!PERSPECTIVE_VIEWS.includes(name));
+  autoOrtho = !PERSPECTIVE_VIEWS.includes(name);
   controls.update();
   document.querySelectorAll('#view-seg button').forEach((b) => b.classList.toggle('on', b.dataset.view === name && !opposite));
 }
@@ -1139,11 +1074,26 @@ let selectedLine = null;
 let agentMarks = null; // lines an agent just changed: { from, to }
 let lastError = null;
 let lastResult = null;
+// Every finished build of the open scene gets a number; agents can wait for one
+let buildNo = 0;
+let buildWanted = 0;
+let buildMs = 0;
+let builtAt = 0;
+let buildWaiters = [];
+let lastWarnings = [];
+function finishBuild(ms) {
+  buildNo++;
+  buildMs = Math.round(ms);
+  builtAt = Date.now();
+  const ready = buildWaiters.filter((w) => w.target <= buildNo);
+  buildWaiters = buildWaiters.filter((w) => w.target > buildNo);
+  ready.forEach((w) => w.resolve());
+}
 let lineUses = new Map();
 
 function showError(e) {
   errorLine = e.line || null;
-  lastError = { line: e.line || null, message: e.message };
+  lastError = { line: e.line || null, message: e.message, build: buildNo + 1 };
   statusEl.className = 'error';
   statusEl.textContent = (e.line ? `Line ${e.line}: ` : '') + e.message;
   statusEl.title = e.line ? 'Click to jump to the line' : '';
@@ -1174,7 +1124,7 @@ function rebuild(preview = null) {
   try {
     result = Clay.run(src, { params: paramOverrides, library: userLibrary });
   } catch (e) {
-    if (preview == null) showError(e);
+    if (preview == null) { showError(e); finishBuild(performance.now() - t0); }
     return false;
   }
   const newRoot = new THREE.Group();
@@ -1188,7 +1138,7 @@ function rebuild(preview = null) {
     disposeTree(newRoot);
     for (const [k, g] of geoCacheNext) if (!geoCache.has(k)) g.dispose();
     geoCacheNext = geoCache;
-    if (preview == null) showError(e.line ? e : { message: 'Error while building: ' + e.message });
+    if (preview == null) { showError(e.line ? e : { message: 'Error while building: ' + e.message }); finishBuild(performance.now() - t0); }
     return false;
   }
   for (const [k, g] of geoCache) if (!geoCacheNext.has(k)) g.dispose();
@@ -1217,12 +1167,16 @@ function rebuild(preview = null) {
   applyShading();
   applyHidden();
   updateLightForModel();
-  if (preview == null) {
-    statusEl.className = 'ok';
-    statusEl.textContent = 'All good';
-    statusEl.title = '';
-  }
   const ms = Math.round(performance.now() - t0);
+  if (preview == null) {
+    lastWarnings = result.warnings || [];
+    statusEl.className = lastWarnings.length ? 'warn' : 'ok';
+    statusEl.textContent = lastWarnings.length
+      ? `⚠ ${lastWarnings[0].line ? 'Line ' + lastWarnings[0].line + ': ' : ''}${lastWarnings[0].message}${lastWarnings.length > 1 ? ` (+${lastWarnings.length - 1} more)` : ''}`
+      : 'All good';
+    statusEl.title = lastWarnings.map((w) => (w.line ? `Line ${w.line}: ` : '') + w.message).join('\n');
+    finishBuild(ms);
+  }
   const instCount = instanced.reduce((t, i) => t + i.count, 0);
   statsEl.textContent = `${result.shapes} ${result.shapes === 1 ? 'shape' : 'shapes'}${instCount ? ` (${instCount} as instances)` : ''} · ${ms} ms`;
   renderParams(result.params);
@@ -1242,7 +1196,10 @@ function rebuildNow() {
   return rebuild();
 }
 
-statusEl.addEventListener('click', () => { if (errorLine) goToLine(errorLine); });
+statusEl.addEventListener('click', () => {
+  const line = errorLine || (lastWarnings[0] && lastWarnings[0].line);
+  if (line) goToLine(line);
+});
 
 // ============================================================================
 // Editor with syntax colors
@@ -1330,14 +1287,13 @@ function syncScroll() {
 }
 
 codeEl.addEventListener('scroll', syncScroll);
-codeEl.addEventListener('input', () => { selectedLine = null; setDirty(true); renderHighlight(); scheduleRun(); });
+codeEl.addEventListener('input', (e) => { rememberCode(e); selectedLine = null; setDirty(true); renderHighlight(); scheduleRun(); });
 
 function insertText(text) {
-  // execCommand keeps undo working (Ctrl+Z)
-  if (!document.execCommand('insertText', false, text)) {
-    codeEl.setRangeText(text, codeEl.selectionStart, codeEl.selectionEnd, 'end');
-    codeEl.dispatchEvent(new Event('input'));
-  }
+  // Undo is our own (one list per scene), so the text can go in directly.
+  // (The browser's execCommand('insertText') takes minutes for long code.)
+  codeEl.setRangeText(text, codeEl.selectionStart, codeEl.selectionEnd, 'end');
+  codeEl.dispatchEvent(new InputEvent('input', { inputType: 'insertReplacementText' }));
 }
 
 function currentLineRange() {
@@ -1432,11 +1388,82 @@ function undoRedo(redo) {
     document.execCommand(redo ? 'redo' : 'undo');
     return;
   }
-  codeEl.focus({ preventScroll: true });
-  document.execCommand(redo ? 'redo' : 'undo');
-  if (el && el !== codeEl && el !== document.body && el.focus) el.focus({ preventScroll: true });
-  rebuildNow();
+  historyStep(redo);
 }
+
+// --- Undo and redo, separately for every scene ------------------------------------
+// The browser's own undo is shared by all tabs: after switching tabs, Ctrl+Z could
+// bring back the (maybe empty) code of another moment. So every scene keeps its
+// own list of earlier versions.
+const UNDO_MAX = 200;
+let restoringHistory = false;
+function historyOf(sc) {
+  if (!sc.hist) sc.hist = { stack: [], redo: [], last: null, time: 0, typing: false };
+  return sc.hist;
+}
+const codeSnap = () => ({ value: codeEl.value, a: codeEl.selectionStart, b: codeEl.selectionEnd });
+function rememberCode(e) {
+  if (!activeScene || restoringHistory) return;
+  const h = historyOf(activeScene);
+  const now = Date.now();
+  const typing = !!(e && e.inputType === 'insertText' && e.data && e.data.length === 1 && e.data !== ' ');
+  const merge = typing && h.typing && now - h.time < 1000;
+  if (!merge && h.last && h.last.value !== codeEl.value) {
+    h.stack.push(h.last);
+    if (h.stack.length > UNDO_MAX) h.stack.shift();
+  }
+  if (!merge) h.redo.length = 0;
+  h.last = codeSnap();
+  h.time = now;
+  h.typing = typing;
+}
+// Code put in without typing (scene switch, file): becomes one undo step
+function rememberSetCode() {
+  if (!activeScene) return;
+  const h = historyOf(activeScene);
+  if (h.last && h.last.value !== codeEl.value) { h.stack.push(h.last); h.redo.length = 0; }
+  h.last = codeSnap();
+  h.typing = false;
+}
+function historyStep(redo) {
+  if (!activeScene) return false;
+  const h = historyOf(activeScene);
+  const cur = codeSnap();
+  let target;
+  if (!redo) {
+    target = h.last && h.last.value !== cur.value ? h.last : h.stack.pop();
+    if (!target) { flash('Nothing to undo in this scene'); return false; }
+    h.redo.push(cur);
+  } else {
+    target = h.redo.pop();
+    if (!target) return false;
+    h.stack.push(cur);
+  }
+  restoringHistory = true;
+  codeEl.value = target.value;
+  codeEl.setSelectionRange(target.a, target.b);
+  restoringHistory = false;
+  h.last = codeSnap();
+  h.typing = false;
+  setDirty(true);
+  renderHighlight();
+  rebuildNow();
+  return true;
+}
+codeEl.addEventListener('beforeinput', (e) => {
+  if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+    e.preventDefault();
+    historyStep(e.inputType === 'historyRedo');
+  }
+});
+codeEl.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
+    e.preventDefault();
+    e.stopPropagation();
+    historyStep(k === 'y' || e.shiftKey);
+  }
+}, true);
 
 // ============================================================================
 // Selecting, moving, editing
@@ -2041,8 +2068,8 @@ function newScene(title = 'My Model', code = '') {
   return sc;
 }
 
-function closeScene(sc) {
-  if (sc.dirty && !confirm(`"${sc.title}" is not saved to a file. Close it anyway?`)) return;
+function closeScene(sc, quiet = false) {
+  if (!quiet && sc.dirty && !confirm(`"${sc.title}" is not saved to a file. Close it anyway?`)) return;
   const i = scenes.indexOf(sc);
   if (scenes.length === 1) newScene('My Model', '// My Model\n\ncube size 1 at 0 0.5 0\n');
   scenes.splice(scenes.indexOf(sc), 1);
@@ -2152,6 +2179,7 @@ const EXPORT_MIME = { stl: 'model/stl', obj: 'text/plain', glb: 'model/gltf-bina
 
 // Turns the model into the bytes of a file
 async function exportBytes(kind) {
+  finishReveal();
   if (!EXPORT_MIME[kind]) throw new Error('Unknown format: ' + kind);
   if (!modelRoot.children.length && kind !== 'png') throw new Error('The model is empty.');
   const spin = modelRoot.rotation.y;
@@ -2208,6 +2236,7 @@ document.addEventListener('click', (e) => {
 
 function setCode(src, fit = true) {
   codeEl.value = src;
+  rememberSetCode();
   codeEl.scrollTop = 0;
   selectedLine = null;
   selPath = null;
@@ -2521,6 +2550,13 @@ if (desktop) {
     }
   });
   desktop.onOpenFile((f) => loadFile(f.name, f.text, f.path));
+  if (desktop.onMcpOutdated) {
+    desktop.onMcpOutdated(({ server, app }) => {
+      statusEl.className = 'warn';
+      statusEl.textContent = `⚠ Claude still uses the ClayStudio ${server} connection (the app is ${app}). Restart Claude (or start a new Claude Code session) to get the new tools.`;
+      statusEl.title = '';
+    });
+  }
 }
 
 // Dragging the dividers
@@ -2548,36 +2584,67 @@ makeDivider($('divider2'), (x) => { $('side').style.width = Math.min(520, Math.m
 function statusInfo() {
   const box = visibleBox(modelRoot);
   const size = box.isEmpty() ? [0, 0, 0] : box.getSize(new THREE.Vector3()).toArray().map((v) => +fmt(v));
+  const pending = buildWanted > buildNo;
   return {
     ok: !lastError,
-    error: lastError,
+    // An error from an older build than the one being made now is marked as old
+    error: lastError ? { ...lastError, stale: pending || lastError.build < buildNo } : null,
+    warnings: lastWarnings,
     shapes: lastResult ? lastResult.shapes : 0,
     objects: lastResult ? lastResult.nodes.length : 0,
     size,
     title: $('title').value,
     scene: activeScene ? activeScene.title : null,
+    lines: codeEl.value.split('\n').length,
+    build: buildNo,
+    build_ms: buildMs,
+    built_at: builtAt ? new Date(builtAt).toISOString() : null,
+    pending,
   };
 }
 
-function sceneInfo() {
+// Status of a scene in the background (not open): checked by running the code,
+// without building the 3D model
+function backgroundStatus(sc) {
+  const base = { scene: sc.title, title: sc.title, background: true, lines: sc.code.split('\n').length, build: null, size: null, pending: false };
+  try {
+    const r = Clay.run(sc.code, { library: userLibrary });
+    return { ...base, ok: true, error: null, warnings: r.warnings || [], shapes: r.shapes, objects: r.nodes.length };
+  } catch (e) {
+    return { ...base, ok: false, error: { line: e.line || null, message: e.message }, warnings: [], shapes: 0, objects: 0 };
+  }
+}
+
+function sceneInfo(p = {}, sc = activeScene) {
   const out = [];
+  const live = sc === activeScene;
+  const want = p.name != null ? String(p.name).toLowerCase() : null;
+  const wantLine = p.line != null ? Number(p.line) : null;
+  const withBox = p.bbox !== false;
+  let result = lastResult;
+  if (!live) { try { result = Clay.run(sc.code, { library: userLibrary }); } catch { result = null; } }
   const walk = (nodes, prefix, depth) => {
     nodes.forEach((n, i) => {
       const path = prefix == null ? String(i) : `${prefix}/${i}`;
       if (out.length >= 400) return;
-      const o = objByPath.get(path);
-      const box = o ? visibleBox(o) : null;
+      const hit = (want == null || String(n.label || '').toLowerCase() === want) && (wantLine == null || n.line === wantLine);
+      if (!hit) { if (n.children && n.type !== 'csg') walk(n.children, path, depth); return; }
+      const o = live ? objByPath.get(path) : null;
+      const box = o && withBox ? visibleBox(o) : null;
       out.push({
         path, line: n.line, kind: nodeLabel(n)[1], ...(n.label ? { name: n.label } : {}),
         position: n.position, rotation: n.rotation, scale: n.scale,
         ...(n.color ? { color: n.color, material: n.material } : {}),
         ...(box && !box.isEmpty() ? { worldMin: box.min.toArray().map((v) => +fmt(v)), worldMax: box.max.toArray().map((v) => +fmt(v)) } : {}),
       });
-      if (n.children && n.type !== 'csg' && depth < 3) walk(n.children, path, depth + 1);
+      if (n.children && n.type !== 'csg' && depth < (p.depth != null ? Number(p.depth) : 3)) walk(n.children, path, depth + 1);
     });
   };
-  if (lastResult) walk(lastResult.nodes, null, 0);
-  return { ...statusInfo(), items: out };
+  if (result) walk(result.nodes, null, 0);
+  if ((want != null || wantLine != null) && !out.length) {
+    throw new Error(`Nothing ${want != null ? `named "${p.name}"` : ''}${want != null && wantLine != null ? ' and ' : ''}${wantLine != null ? 'in line ' + wantLine : ''} in scene "${sc.title}".`);
+  }
+  return { ...(live ? statusInfo() : backgroundStatus(sc)), items: out };
 }
 
 function canvasToPng(maxW) {
@@ -2592,7 +2659,34 @@ function canvasToPng(maxW) {
 
 const isInside = (o, root) => { for (let a = o; a; a = a.parent) if (a === root) return true; return false; };
 
+// A close-up should never put the camera inside the model (you would look through
+// its walls). Move the camera back out of the model and zoom in instead.
+function keepCameraOutside(focusBox) {
+  const all = visibleBox(modelRoot);
+  if (all.isEmpty()) return;
+  const center = focusBox.getCenter(new THREE.Vector3());
+  const dir = camera.position.clone().sub(center).normalize();
+  const want = camera.position.distanceTo(center);
+  // Where does the ray from the focus point towards the camera leave the model's box?
+  let tExit = Infinity;
+  for (const ax of ['x', 'y', 'z']) {
+    if (Math.abs(dir[ax]) < 1e-9) continue;
+    const t = ((dir[ax] > 0 ? all.max[ax] : all.min[ax]) - center[ax]) / dir[ax];
+    if (t > 0) tExit = Math.min(tExit, t);
+  }
+  if (!isFinite(tExit)) return;
+  const size = focusBox.getSize(new THREE.Vector3()).length();
+  const dist = tExit + size * 0.3;
+  if (dist <= want) return;
+  camera.position.copy(center).addScaledVector(dir, dist);
+  perspCam.fov = Math.max(2, Math.min(perspCam.fov, 2 * Math.atan((size / 2) * 1.15 / dist) / DEG));
+  perspCam.near = Math.max(0.01, (dist - size) * 0.5);
+  perspCam.far = dist + all.getSize(new THREE.Vector3()).length() * 4;
+  perspCam.updateProjectionMatrix();
+}
+
 async function screenshots(p) {
+  finishReveal();
   const views = (Array.isArray(p.views) && p.views.length ? p.views : [p.view || 'iso']).slice(0, 6);
   const saved = {
     cam: camera, pos: camera.position.clone(), quat: camera.quaternion.clone(), target: controls.target.clone(),
@@ -2651,11 +2745,36 @@ async function screenshots(p) {
     focusBox = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...p.center.map(Number)), new THREE.Vector3(r * 2, r * 2, r * 2));
   }
   if (focusBox && p.margin != null) focusBox.expandByScalar(Number(p.margin) || 0);
+  // hide: ["stage", "floor"] – leave parts out of the picture
+  if (p.hide) {
+    const names = (Array.isArray(p.hide) ? p.hide : [p.hide]).map((x) => String(x).toLowerCase());
+    const missing = new Set(names);
+    const walk = (list, prefix) => list.forEach((n, i) => {
+      const path = prefix == null ? String(i) : `${prefix}/${i}`;
+      const key = String(n.label || '').toLowerCase();
+      if (names.includes(key)) {
+        missing.delete(key);
+        const o = objByPath.get(path);
+        if (o) o.traverse((m) => { if (m.isMesh && m.visible) { m.visible = false; hidden.push(m); } });
+      } else if (n.children) walk(n.children, path);
+    });
+    if (lastResult) walk(lastResult.nodes, null);
+    if (missing.size) throw new Error(`hide: no part named "${[...missing].join('", "')}".`);
+    syncInstances();
+  }
+  const savedFov = perspCam.fov;
   try {
     for (const v of views) {
       if (v !== 'current') {
         setView(VIEWS[v] ? v : 'iso');
         if (focusBox) fitBox(focusBox); else fitView();
+        if (p.distance != null && Number(p.distance) > 0) {
+          // Fixed distance from the middle of the picture
+          const dir = camera.position.clone().sub(controls.target).normalize();
+          camera.position.copy(controls.target).addScaledVector(dir, Number(p.distance));
+          if (camera === perspCam) { perspCam.near = Math.max(0.005, Number(p.distance) / 400); perspCam.updateProjectionMatrix(); }
+        }
+        if (focusBox && camera === perspCam && !p.isolate && p.distance == null) keepCameraOutside(focusBox);
       }
       camera.updateMatrixWorld();
       renderer.clear();
@@ -2675,6 +2794,9 @@ async function screenshots(p) {
     if (selectionBox) selectionBox.visible = true;
     modelRoot.rotation.y = saved.spin;
     hidden.forEach((o) => { o.visible = true; });
+    if (p.hide) syncInstances();
+    perspCam.fov = savedFov;
+    perspCam.updateProjectionMatrix();
     temps.forEach((t) => { modelRoot.remove(t); disposeTree(t); });
     setShading(saved.shading);
     document.querySelectorAll('#view-seg button').forEach((b) => b.classList.remove('on'));
@@ -2725,11 +2847,13 @@ function claudeActivity(msg, icon = '✦') {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let agentAnimate = localStorage.getItem('claystudio.agentAnimate') !== '0';
+const AGENT_ANIMATE_KEY = 'claystudio.agentAnimate';
+let agentAnimate = localStorage.getItem(AGENT_ANIMATE_KEY) !== '0';
 
-// Writes an agent's change into the editor (Ctrl+Z works), then lets the
-// model grow line by line in the 3D view while the new lines light up.
-async function agentWrite(start, end, text) {
+// Writes an agent's change into the open scene's editor (Ctrl+Z works) and answers
+// at once. The model is built right after the answer went out; then the new parts
+// appear one after another while the new lines light up.
+function agentWrite(start, end, text) {
   const before = codeEl.value;
   const back = document.activeElement;
   const top = codeEl.scrollTop;
@@ -2748,70 +2872,209 @@ async function agentWrite(start, end, text) {
   while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
   const from = p + 1;
   const to = Math.max(from, b.length - q);
-  scrollToLine(from);
-  const changed = to - from + 1;
-  if (agentAnimate && changed >= 4) {
-    const per = Math.max(1, Math.ceil(changed / 30));
-    for (let upto = from - 1 + per; upto < to; upto += per) {
-      agentMarks = { from, to: upto };
-      renderHighlight();
-      rebuild(Clay.autoClose(b.slice(0, upto).join('\n')));
-      await sleep(40);
-    }
-  }
   agentMarks = { from, to };
-  const ok = rebuildNow();
-  clearTimeout(agentWrite.timer);
-  agentWrite.timer = setTimeout(() => { agentMarks = null; renderHighlight(); }, 2500);
-  return ok;
+  renderHighlight();
+  scrollToLine(from);
+  const target = buildNo + 1;
+  buildWanted = Math.max(buildWanted, target);
+  clearTimeout(agentWrite.build);
+  agentWrite.build = setTimeout(() => {
+    const t0 = performance.now();
+    rebuildNow();
+    const changed = to - from + 1;
+    if (agentAnimate && changed >= 4 && changed <= 150 && performance.now() - t0 < 150) revealLines(from, to);
+    clearTimeout(agentWrite.timer);
+    agentWrite.timer = setTimeout(() => { agentMarks = null; renderHighlight(); }, 2500);
+    if (lastError) claudeActivity(`got an error in line ${lastError.line || '?'}`, '⚠');
+  }, 0);
+  return { from, to, build: target };
+}
+
+// Shows everything at once (before pictures and exports)
+let finishReveal = () => {};
+// The parts of lines from..to show up one after another (no rebuilding needed)
+function revealLines(from, to) {
+  const list = [];
+  modelRoot.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !o.visible) return;
+    const line = o.userData.line;
+    if (line >= from && line <= to) list.push(o);
+  });
+  if (list.length < 2) return;
+  list.sort((x, y) => x.userData.line - y.userData.line);
+  list.forEach((o) => { o.visible = false; });
+  syncInstances();
+  finishReveal = () => { list.forEach((o) => { o.visible = true; }); syncInstances(); finishReveal = () => {}; };
+  const build = buildNo;
+  const steps = Math.min(20, list.length);
+  let i = 0;
+  const next = () => {
+    if (buildNo !== build) return;
+    const upto = Math.ceil(((i + 1) / steps) * list.length);
+    for (let k = Math.ceil((i / steps) * list.length); k < upto; k++) list[k].visible = true;
+    syncInstances();
+    if (++i < steps) setTimeout(next, 60); else finishReveal = () => {};
+  };
+  setTimeout(next, 60);
+}
+
+// Waits until the open scene has been built with build number "target"
+function waitForBuild(target, ms) {
+  if (buildNo >= target) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const w = { target, resolve: () => { clearTimeout(timer); resolve(true); } };
+    const timer = setTimeout(() => { buildWaiters = buildWaiters.filter((x) => x !== w); resolve(false); }, ms);
+    buildWaiters.push(w);
+  });
+}
+
+// Which scene a request is for: "scene" by name, else the open one. Never switches tabs.
+function sceneFor(p, create = false) {
+  if (p.scene == null || !String(p.scene).trim()) return activeScene;
+  const key = String(p.scene).trim().toLowerCase();
+  const sc = scenes.find((x) => x.title.toLowerCase() === key);
+  if (sc) return sc;
+  if (!create) throw new Error(`There is no scene "${p.scene}". Open scenes: ${scenes.map((x) => x.title).join(', ')}`);
+  return null;
+}
+const codeOf = (sc) => (sc === activeScene ? codeEl.value : sc.code);
+const where = (sc) => (sc === activeScene ? '' : ` in "${sc.title}"`);
+
+// Changes the code of a scene; in the open scene live, in another tab quietly
+function agentChange(sc, start, end, text) {
+  if (sc === activeScene) return agentWrite(start, end, text);
+  const before = sc.code;
+  const h = historyOf(sc);
+  if (!h.last || h.last.value !== before) h.last = { value: before, a: 0, b: 0 };
+  h.stack.push(h.last);
+  if (h.stack.length > UNDO_MAX) h.stack.shift();
+  h.redo.length = 0;
+  sc.code = before.slice(0, start) + text + before.slice(end);
+  h.last = { value: sc.code, a: start + text.length, b: start + text.length };
+  sc.dirty = true;
+  sc.view = null;
+  if (!sc.agent) sc.agent = true;
+  renderTabs();
+  persistScenesSoon();
+  if (desktop) desktop.setDirty(true);
+  const firstLine = before.slice(0, start).split('\n').length;
+  return { from: firstLine, to: firstLine + text.split('\n').length - 1, build: null };
+}
+
+function changeResult(sc, change) {
+  if (sc !== activeScene) return { ...backgroundStatus(sc), applied: true };
+  return { ...statusInfo(), applied: true, build: change.build, pending: buildNo < change.build };
+}
+
+// All replacements of edit_code in one go: checked first, then one change and one build
+function applyEdits(code, edits, sc) {
+  let out = code;
+  edits.forEach((e, n) => {
+    const oldText = String(e.old_text ?? '');
+    const label = edits.length > 1 ? `Edit ${n + 1}: ` : '';
+    if (!oldText) throw new Error(`${label}old_text is empty.`);
+    const i = out.indexOf(oldText);
+    if (i < 0) throw new Error(`${label}old_text was not found in scene "${sc.title}". Read the code again with get_code.`);
+    if (out.indexOf(oldText, i + 1) >= 0) throw new Error(`${label}old_text appears more than once in scene "${sc.title}". Include more text so it is unique.`);
+    out = out.slice(0, i) + String(e.new_text ?? '') + out.slice(i + oldText.length);
+  });
+  return out;
+}
+
+// The smallest part that changed between two texts: [start, endOld, middleNew]
+function diffRange(a, b) {
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let q = 0;
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  return [p, a.length - q, b.slice(p, b.length - q)];
+}
+
+// A picture of a scene that is not open, without switching tabs
+async function backgroundShots(sc, p) {
+  if (p.focus || p.hide || p.center) throw new Error(`Zooming and hiding parts only work in the open scene. Call open_scene "${sc.title}" first.`);
+  let result;
+  try { result = Clay.run(sc.code, { library: userLibrary }); } catch (e) { throw new Error(`Scene "${sc.title}" has an error${e.line ? ' in line ' + e.line : ''}: ${e.message}`); }
+  const temp = new THREE.Group();
+  result.nodes.forEach((n) => temp.add(buildNode(n, null)));
+  const saved = [...modelRoot.children];
+  saved.forEach((c) => modelRoot.remove(c));
+  modelRoot.add(temp);
+  try {
+    return await screenshots({ ...p, focus: null });
+  } finally {
+    modelRoot.remove(temp);
+    disposeTree(temp);
+    saved.forEach((c) => modelRoot.add(c));
+  }
 }
 
 const sceneList = () => scenes.map((sc) => ({ name: sc.title, open: sc === activeScene, lines: (sc === activeScene ? codeEl.value : sc.code).split('\n').length, unsaved: !!sc.dirty }));
 
 async function mcpCall(method, p = {}) {
-  // Most tools can work on another tab:  scene: "Car"
-  if (p.scene != null && String(p.scene).trim() && !['scenes', 'open_scene', 'examples'].includes(method)) {
-    const before = activeScene;
-    const sc = sceneByName(p.scene, method === 'set_code');
-    if (sc !== before) claudeActivity(`opened the scene "${sc.title}"`, '▤');
-  }
   switch (method) {
-    case 'get_code':
-      claudeActivity('reads the code', '👀');
-      return { ...statusInfo(), scene: activeScene.title, code: codeEl.value };
+    case 'peek_code': {
+      // For backups: no activity, no errors for unknown scenes
+      const sc = p.scene ? scenes.find((x) => x.title.toLowerCase() === String(p.scene).trim().toLowerCase()) : activeScene;
+      return sc ? { scene: sc.title, code: codeOf(sc) } : { scene: p.scene, code: '' };
+    }
+    case 'get_code': {
+      const sc = sceneFor(p);
+      claudeActivity(`reads the code${where(sc)}`, '👀');
+      return { ...(sc === activeScene ? statusInfo() : backgroundStatus(sc)), scene: sc.title, code: codeOf(sc) };
+    }
     case 'set_code': {
       if (typeof p.code !== 'string') throw new Error('"code" is missing.');
-      if (p.title) setTitle(String(p.title));
-      selPath = null;
+      let sc = sceneFor(p, true);
+      if (!sc) {
+        // A new scene is opened, so the user sees it being built
+        sc = newScene(String(p.scene).trim(), '');
+        claudeActivity(`made the scene "${sc.title}"`, '▤');
+      }
+      if (p.title && sc === activeScene) setTitle(String(p.title));
+      if (sc === activeScene) selPath = null;
       const lines = p.code.split('\n').length;
-      claudeActivity(`writes the code (${lines} lines)`, '✎');
-      const fresh = !codeEl.value.trim();
-      await agentWrite(0, codeEl.value.length, p.code);
-      if (!lastError && (fresh || p.fit !== false)) fitView();
-      if (lastError) claudeActivity(`got an error in line ${lastError.line || '?'}`, '⚠');
-      return statusInfo();
+      claudeActivity(p.label ? p.label : `writes the code (${lines} lines)${where(sc)}`, '✎');
+      const old = codeOf(sc);
+      const fresh = !old.trim();
+      const [a, b, mid] = diffRange(old, p.code);
+      const change = agentChange(sc, a, b, mid);
+      if (sc === activeScene && (fresh || p.fit !== false)) setTimeout(() => { if (!lastError) fitView(); }, 0);
+      return changeResult(sc, change);
     }
     case 'edit_code': {
-      const v = codeEl.value;
-      const i = v.indexOf(p.old_text);
-      if (!p.old_text || i < 0) throw new Error('old_text was not found in the code. Read the code again with get_code.');
-      if (v.indexOf(p.old_text, i + 1) >= 0) throw new Error('old_text appears more than once. Include more text so it is unique.');
-      const line = v.slice(0, i).split('\n').length;
-      claudeActivity(`changes line ${line}`, '✎');
-      await agentWrite(i, i + p.old_text.length, String(p.new_text ?? ''));
-      if (lastError) claudeActivity(`got an error in line ${lastError.line || '?'}`, '⚠');
-      return statusInfo();
+      const sc = sceneFor(p);
+      const edits = Array.isArray(p.edits) && p.edits.length ? p.edits : [{ old_text: p.old_text, new_text: p.new_text }];
+      const old = codeOf(sc);
+      const next = applyEdits(old, edits, sc);
+      const [a, b, mid] = diffRange(old, next);
+      const line = old.slice(0, a).split('\n').length;
+      claudeActivity(`changes ${edits.length > 1 ? edits.length + ' places from line ' : 'line '}${line}${where(sc)}`, '✎');
+      return changeResult(sc, agentChange(sc, a, b, mid));
+    }
+    case 'wait_build': {
+      const sc = sceneFor(p);
+      if (sc !== activeScene) return backgroundStatus(sc);
+      const target = Number(p.build) || buildWanted;
+      const done = await waitForBuild(target, Math.max(1000, Math.min(50000, Number(p.timeout_ms) || 45000)));
+      return { ...statusInfo(), waited_for: target, timed_out: !done };
     }
     case 'screenshot': {
+      const sc = sceneFor(p);
       const views = Array.isArray(p.views) && p.views.length ? p.views : [p.view || 'iso'];
-      claudeActivity(`looks at the model (${views.join(', ')}${p.focus ? ', zoom on ' + [].concat(p.focus).join(', ') : ''})`, '📷');
+      claudeActivity(`looks at the model${where(sc)} (${views.join(', ')}${p.focus ? ', zoom on ' + [].concat(p.focus).join(', ') : ''})`, '📷');
+      if (sc !== activeScene) return { ...backgroundStatus(sc), images: await backgroundShots(sc, p) };
+      await waitForBuild(buildWanted, 45000);
       viewport.classList.add('flash');
       setTimeout(() => viewport.classList.remove('flash'), 250);
       return { ...statusInfo(), images: await screenshots(p) };
     }
-    case 'scene':
-      claudeActivity('checks the parts and sizes', '📐');
-      return sceneInfo();
+    case 'scene': {
+      const sc = sceneFor(p);
+      claudeActivity(`checks the parts and sizes${where(sc)}`, '📐');
+      if (sc === activeScene) await waitForBuild(buildWanted, 45000);
+      return sceneInfo(p, sc);
+    }
     case 'scenes':
       return { scenes: sceneList() };
     case 'open_scene': {
@@ -2821,7 +3084,27 @@ async function mcpCall(method, p = {}) {
       claudeActivity(`${existed ? 'opened' : 'made'} the scene "${sc.title}"`, '▤');
       return { ...statusInfo(), scene: sc.title, created: !existed, code: codeEl.value, scenes: sceneList() };
     }
+    case 'close_scene': {
+      const sc = sceneFor({ scene: p.name });
+      const title = sc.title;
+      closeScene(sc, true);
+      claudeActivity(`closed the scene "${title}"`, '▤');
+      return { closed: title, scenes: sceneList() };
+    }
+    case 'rename_scene': {
+      const sc = sceneFor({ scene: p.name });
+      const to = String(p.new_name || '').trim();
+      if (!to) throw new Error('"new_name" is missing.');
+      if (scenes.some((x) => x !== sc && x.title.toLowerCase() === to.toLowerCase())) throw new Error(`There is already a scene "${to}".`);
+      const from = sc.title;
+      sc.title = to;
+      if (sc === activeScene) setTitle(to); else { renderTabs(); persistScenesSoon(); }
+      claudeActivity(`renamed "${from}" to "${to}"`, '▤');
+      return { renamed: from, scene: to, scenes: sceneList() };
+    }
     case 'export': {
+      if (p.scene) { const sc = sceneFor(p); if (sc !== activeScene) activateScene(sc); }
+      await waitForBuild(buildWanted, 45000);
       const kind = String(p.format || 'glb').toLowerCase();
       const data = await exportBytes(kind);
       claudeActivity(`exported ${kind.toUpperCase()}`);
@@ -3021,7 +3304,10 @@ async function openClaude() {
     </div>
     ${info.claudeCli ? '' : '<p class="hint-small">The <code>claude</code> command was not found – copy the command and run it in a terminal.</p>'}
     <pre>${escapeHtml(info.codeCommand)}</pre>
+    <p class="hint-small"><b>After connecting, start a new Claude session</b> (Claude Code: a new session; Claude Desktop: quit and restart). Sessions that were already running don't see the ClayStudio tools. After a ClayStudio update, do the same to get the newest tools.</p>
     <p id="claude-result"></p>
+    <h3>While Claude works</h3>
+    <label class="ai-opt"><input type="checkbox" id="agent-animate" ${agentAnimate ? 'checked' : ''}> Let new parts appear one after another (only for quick models)</label>
     <h3>Then just ask</h3>
     <ul>
       <li>“Build me a castle with four towers and a gate in ClayStudio.”</li>
@@ -3030,6 +3316,10 @@ async function openClaude() {
     </ul>
     <p class="hint-small">ClayStudio needs to be open – otherwise Claude starts it. Everything stays on your computer.</p>
     <details><summary>JSON for manual setup</summary><pre>${escapeHtml(desktopJson)}</pre></details>`;
+  $('agent-animate').onchange = (e) => {
+    agentAnimate = e.target.checked;
+    localStorage.setItem(AGENT_ANIMATE_KEY, agentAnimate ? '1' : '0');
+  };
   body.onclick = async (e) => {
     const inst = e.target.closest('[data-install]');
     const copy = e.target.closest('[data-copy]');

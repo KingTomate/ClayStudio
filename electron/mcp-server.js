@@ -54,7 +54,7 @@ function post(info, method, params, timeoutMs = 90000) {
       port: info.port,
       path: '/rpc',
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-claystudio-token': info.token },
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-claystudio-token': info.token, 'x-claystudio-server': VERSION },
       timeout: timeoutMs,
     }, (res) => {
       let data = '';
@@ -94,23 +94,69 @@ async function launchAndWait(old) {
   throw new Error('ClayStudio was started but did not respond. Please open ClayStudio manually.');
 }
 
-async function call(method, params = {}) {
+async function call(method, params = {}, timeoutMs) {
   let info = readBridge();
   try {
-    return await post(info, method, params);
+    return await post(info, method, params, timeoutMs);
   } catch (e) {
     if (!(e instanceof NotRunning)) throw e;
     info = await launchAndWait(info);
-    return post(info, method, params);
+    return post(info, method, params, timeoutMs);
   }
+}
+
+// This connection keeps working in its own scene, even when the user opens
+// another tab. It is the scene of the last answer (or the one named by the tool).
+let currentScene = null;
+async function sceneCall(method, a, extra = {}, timeoutMs) {
+  const named = a.scene != null && String(a.scene).trim() ? String(a.scene).trim() : null;
+  const scene = named || currentScene;
+  try {
+    const r = await call(method, { ...extra, scene }, timeoutMs);
+    if (r && r.scene) currentScene = r.scene;
+    return r;
+  } catch (e) {
+    // The remembered scene was closed or renamed by the user: use the open one
+    if (!named && currentScene && /There is no scene/.test(e.message)) {
+      currentScene = null;
+      const r = await call(method, { ...extra, scene: null }, timeoutMs);
+      if (r && r.scene) currentScene = r.scene;
+      return r;
+    }
+    throw e;
+  }
+}
+
+// After a change: wait for the model to be built (the change itself is saved at once)
+async function afterChange(r) {
+  if (!r || !r.pending) return r;
+  try {
+    return await call('wait_build', { scene: r.scene, build: r.build, timeout_ms: WAIT_MS - 15000 }, WAIT_MS);
+  } catch (e) {
+    return { ...r, timedOutMessage: `Code saved in scene "${r.scene}" (${r.lines} lines). The rebuild is still running (build ${r.build}). Call wait_build to get the result.` };
+  }
+}
+
+// The app is newer than this server: Claude has to be restarted to see new tools
+let appVersion = null;
+function versionNote() {
+  if (!appVersion) {
+    const b = readBridge();
+    appVersion = (b && b.version) || null;
+  }
+  return appVersion && appVersion !== VERSION
+    ? `\n⚠ This ClayStudio connection is version ${VERSION}, but the app is ${appVersion}. Ask the user to restart Claude (or start a new Claude Code session) to get the newest tools.`
+    : '';
 }
 
 // ---------------------------------------------------------------------------
 // Tools for Claude
 // ---------------------------------------------------------------------------
 
-const VIEW_NAMES = ['iso', 'front', 'back', 'left', 'right', 'top', 'current'];
-const SCENE_PROP = { type: 'string', description: 'Optional: name of the scene (tab) to work in. The user sees it open. Default: the scene that is open now.' };
+const VIEW_NAMES = ['iso', 'front34', 'rear34', 'front', 'back', 'left', 'right', 'top', 'current'];
+// How long to wait for a rebuild before answering "still running"
+const WAIT_MS = Number(process.env.CLAYSTUDIO_WAIT_MS) || 60000;
+const SCENE_PROP = { type: 'string', description: 'Optional: name of the scene (tab) to work in. Without it, this connection keeps working in the scene it used last – even if the user opens another tab. Changes to a scene that is not open happen quietly in the background.' };
 
 const TOOLS = [
   {
@@ -124,13 +170,13 @@ const TOOLS = [
     description: 'Returns the Clay code currently open in ClayStudio, the model title, and whether it runs without errors (with line number and message if not).',
     inputSchema: { type: 'object', properties: { scene: SCENE_PROP } },
     run: async (a) => {
-      const r = await call('get_code', { scene: a.scene });
-      return text(`${statusText(r)}\n\nScene: ${r.scene}\nTitle: ${r.title}\n\n\`\`\`clay\n${r.code}\n\`\`\``);
+      const r = await sceneCall('get_code', a);
+      return text(`${statusText(r)}\n\nScene: ${r.scene}${r.background ? ' (in the background)' : ''}\n\n\`\`\`clay\n${r.code}\n\`\`\``);
     },
   },
   {
     name: 'set_code',
-    description: 'Replaces the whole Clay code in ClayStudio and rebuilds the 3D model immediately (the user can undo with Ctrl+Z). Returns errors with line numbers if the code does not run. Set screenshot=true to also get a picture of the result.',
+    description: 'Replaces the whole Clay code of a scene and rebuilds the 3D model (the user can undo with Ctrl+Z; the old code is also saved as a backup, see restore_backup). Returns errors with line numbers if the code does not run. Set screenshot=true to also get a picture of the result.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -141,26 +187,29 @@ const TOOLS = [
       },
       required: ['code'],
     },
-    run: async (a) => withShot(await call('set_code', { code: a.code, title: a.title, scene: a.scene }), a.screenshot),
+    run: async (a) => withShot(await afterChange(await sceneCall('set_code', a, { code: a.code, title: a.title })), a.screenshot),
   },
   {
     name: 'edit_code',
-    description: 'Changes part of the Clay code: replaces old_text (must occur exactly once) with new_text, then rebuilds. Use for small fixes instead of rewriting everything.',
+    description: 'Changes part of the Clay code: replaces old_text (must occur exactly once) with new_text, then rebuilds. Several changes at once: edits = [{old_text, new_text}, …] – all are checked first, then applied together with one rebuild. Use for small fixes instead of rewriting everything.',
     inputSchema: {
       type: 'object',
       properties: {
         old_text: { type: 'string', description: 'Exact text to replace, unique in the code.' },
         new_text: { type: 'string', description: 'Replacement text.' },
+        edits: { type: 'array', items: { type: 'object', properties: { old_text: { type: 'string' }, new_text: { type: 'string' } }, required: ['old_text', 'new_text'] }, description: 'Several replacements in one call (instead of old_text/new_text).' },
         screenshot: { type: 'boolean', description: 'Also return an image of the model. Default false.' },
         scene: SCENE_PROP,
       },
-      required: ['old_text', 'new_text'],
     },
-    run: async (a) => withShot(await call('edit_code', { old_text: a.old_text, new_text: a.new_text, scene: a.scene }), a.screenshot),
+    run: async (a) => {
+      if (!(Array.isArray(a.edits) && a.edits.length) && typeof a.old_text !== 'string') throw new Error('Give old_text and new_text, or edits.');
+      return withShot(await afterChange(await sceneCall('edit_code', a, { old_text: a.old_text, new_text: a.new_text, edits: a.edits })), a.screenshot);
+    },
   },
   {
     name: 'screenshot',
-    description: 'Renders the current model and returns images so you can check how it looks. Views: iso (3/4 view, default), front, back, left, right, top, or current (the user\'s camera). Pass several views to see the model from all sides. To check small details (a face, a hand, a logo), zoom in with focus (names given with  name "..."  in the code) or with center + radius.',
+    description: 'Renders the model and returns images so you can check how it looks. Views: iso (3/4 view, default), front34 (3/4 from the front, low), rear34 (3/4 from behind), front, back, left, right, top, or current (the user\'s camera). Pass several views to see the model from all sides. To check small details (a face, a hand, a logo), zoom in with focus (names given with  name "..."  in the code) or with center + radius. hide leaves named parts (floor, stage) out of the picture.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -171,13 +220,15 @@ const TOOLS = [
         center: { type: 'array', items: { type: 'number' }, description: 'Zoom in on this world point [x, y, z] (instead of focus).' },
         radius: { type: 'number', description: 'With center: how much space around the point to show. Default 1.' },
         margin: { type: 'number', description: 'Extra space around focus/center, in model units.' },
+        distance: { type: 'number', description: 'Camera distance from the middle of the picture, in model units (default: fits the view).' },
+        hide: { description: 'Named parts to leave out of the picture.', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
         scene: SCENE_PROP,
       },
     },
     run: async (a) => {
-      const r = await call('screenshot', {
-        views: a.views, size: a.size, focus: a.focus, isolate: a.isolate, center: a.center, radius: a.radius, margin: a.margin, scene: a.scene,
-      });
+      const r = await sceneCall('screenshot', a, {
+        views: a.views, size: a.size, focus: a.focus, isolate: a.isolate, center: a.center, radius: a.radius, margin: a.margin, distance: a.distance, hide: a.hide,
+      }, 90000);
       const content = [{ type: 'text', text: statusText(r) }];
       for (const img of r.images) {
         content.push({ type: 'text', text: `View: ${img.view}` });
@@ -188,10 +239,19 @@ const TOOLS = [
   },
   {
     name: 'get_scene',
-    description: 'Lists the objects of the built model as a tree: code line, kind, position/rotation/scale from the code, color/material and world-space bounding box (worldMin/worldMax). Useful to check sizes, overlaps and placement.',
-    inputSchema: { type: 'object', properties: { scene: SCENE_PROP } },
+    description: 'Lists the objects of the built model as a tree: code line, kind, position/rotation/scale from the code, color/material and world-space bounding box (worldMin/worldMax). Filter with name or line to keep the answer short.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Only the part with this name (from  name "..."  in the code).' },
+        line: { type: 'number', description: 'Only objects made in this code line.' },
+        bbox: { type: 'boolean', description: 'Include world bounding boxes. Default true.' },
+        depth: { type: 'number', description: 'How deep to list nested groups. Default 3.' },
+        scene: SCENE_PROP,
+      },
+    },
     run: async (a) => {
-      const r = await call('scene', { scene: a.scene });
+      const r = await sceneCall('scene', a, { name: a.name, line: a.line, bbox: a.bbox, depth: a.depth });
       return text(`${statusText(r)}\n\n${JSON.stringify(r.items, null, 1)}`);
     },
   },
@@ -217,7 +277,51 @@ const TOOLS = [
     },
     run: async (a) => {
       const r = await call('open_scene', { name: a.name, create: a.create });
+      currentScene = r.scene;
       return text(`${r.created ? 'Made the new scene' : 'Opened the scene'} "${r.scene}". ${statusText(r)}\n\n\`\`\`clay\n${r.code}\n\`\`\``);
+    },
+  },
+  {
+    name: 'close_scene',
+    description: 'Closes a scene (tab). Its code is saved as a backup first (see restore_backup).',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Name of the scene.' } }, required: ['name'] },
+    run: async (a) => {
+      const r = await call('close_scene', { name: a.name });
+      if (currentScene && currentScene.toLowerCase() === String(r.closed).toLowerCase()) currentScene = null;
+      return text(`Closed "${r.closed}". Open scenes: ${r.scenes.map((x) => x.name).join(', ')}`);
+    },
+  },
+  {
+    name: 'rename_scene',
+    description: 'Renames a scene (tab).',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' }, new_name: { type: 'string' } }, required: ['name', 'new_name'] },
+    run: async (a) => {
+      const r = await call('rename_scene', { name: a.name, new_name: a.new_name });
+      if (currentScene && currentScene.toLowerCase() === String(r.renamed).toLowerCase()) currentScene = r.scene;
+      return text(`Renamed "${r.renamed}" to "${r.scene}".`);
+    },
+  },
+  {
+    name: 'wait_build',
+    description: 'Waits until the model of a scene is built and returns its status (errors, size, build time). set_code and edit_code already wait; use this when they said the rebuild is still running.',
+    inputSchema: { type: 'object', properties: { build: { type: 'number', description: 'Build number to wait for (from the earlier answer). Default: the newest.' }, scene: SCENE_PROP } },
+    run: async (a) => {
+      const r = await sceneCall('wait_build', a, { build: a.build, timeout_ms: 45000 }, 60000);
+      return text(r.timed_out ? `Still building (waiting for build ${r.waited_for}). Try wait_build again.\n${statusText(r)}` : statusText(r));
+    },
+  },
+  {
+    name: 'restore_backup',
+    description: 'Before every set_code and close_scene the old code is saved as a backup (the newest 20 are kept). Without a name: lists the backups. With a name: puts that code back into the scene (undo works).',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'File name of the backup, from the list.' }, scene: SCENE_PROP } },
+    run: async (a) => {
+      if (!a.name) {
+        const r = await call('backups');
+        if (!r.backups.length) return text('There are no backups yet.');
+        return text(`Backups (newest first, in ${r.dir}):\n` + r.backups.map((b) => `- ${b.name}  (${b.lines} lines, ${b.time})`).join('\n'));
+      }
+      const r = await sceneCall('restore_backup', a, { name: a.name });
+      return text(`Restored ${r.restored}.\n${statusText(await afterChange(r))}`);
     },
   },
   {
@@ -242,7 +346,7 @@ const TOOLS = [
       required: ['format'],
     },
     run: async (a) => {
-      const r = await call('export', { format: a.format, path: a.path, scene: a.scene });
+      const r = await call('export', { format: a.format, path: a.path, scene: a.scene || currentScene }, 120000);
       return text(`Saved: ${r.path}`);
     },
   },
@@ -251,19 +355,23 @@ const TOOLS = [
 function text(t) { return { content: [{ type: 'text', text: String(t) }] }; }
 
 function statusText(r) {
-  const head = r.ok
-    ? `Runs without errors: ${r.shapes} shapes, size ${r.size.join(' × ')}.`
-    : `ERROR${r.error && r.error.line ? ` in line ${r.error.line}` : ''}: ${r.error ? r.error.message : '?'} (The view still shows the last working model.)`;
-  return head;
+  if (r.timedOutMessage) return r.timedOutMessage + versionNote();
+  const where = r.scene ? `Scene "${r.scene}"${r.background ? ' (background, checked without building)' : ''}: ` : '';
+  let head = r.ok
+    ? `${where}runs without errors: ${r.shapes} shapes${r.size ? `, size ${r.size.join(' × ')}` : ''}.`
+    : `${where}ERROR${r.error && r.error.line ? ` in line ${r.error.line}` : ''}: ${r.error ? r.error.message : '?'}${r.error && r.error.stale ? ' (from an older build – a newer one is still running)' : ''} (The view still shows the last working model.)`;
+  if (r.build != null) head += ` [build ${r.build}${r.build_ms != null ? `, ${r.build_ms} ms` : ''}${r.lines ? `, ${r.lines} lines` : ''}${r.pending ? ', a newer build is still running' : ''}]`;
+  if (r.warnings && r.warnings.length) head += '\nWarnings:\n' + r.warnings.map((w) => `- ${w.line ? 'line ' + w.line + ': ' : ''}${w.message}`).join('\n');
+  return head + versionNote();
 }
 
 async function withShot(r, shot) {
   const out = text(statusText(r));
-  if (shot && r.ok) {
-    const s = await call('screenshot', { views: ['iso'] });
+  if (shot && r.ok && !r.timedOutMessage) {
+    const s = await call('screenshot', { views: ['iso'], scene: r.scene }, 90000);
     out.content.push({ type: 'image', data: s.images[0].data, mimeType: 'image/png' });
   }
-  if (!r.ok) out.isError = true;
+  if (!r.ok && !(r.error && r.error.stale)) out.isError = true;
   return out;
 }
 
@@ -278,6 +386,8 @@ const INSTRUCTIONS = [
   'scatter copies on a surface, place copies along a curve with along, round edges with bevel, hollow with shell, smooth with subdivide, and add param sliders for sizes.',
   'ClayStudio can have several scenes (tabs): to build something new without overwriting the user\'s model, call open_scene with a new name first.',
   'The user watches you work live: changed lines light up and the model grows line by line.',
+  'Your connection remembers its scene: after open_scene or set_code with scene, later tools work there even if the user opens another tab.',
+  'edit_code takes several edits at once (one rebuild). Before set_code the old code is backed up (restore_backup).',
 ].join(' ');
 
 // ---------------------------------------------------------------------------
