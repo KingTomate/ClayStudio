@@ -10,10 +10,12 @@ import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clayVersion as CLAY_VERSION } from '../package.json';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
 import fontData from './fonts/droid_sans_bold.typeface.json';
+import { DOCS, FUNC_DOCS } from './docs.js';
 
 const Clay = window.Clay;
 const CLAY_EXAMPLES = window.CLAY_EXAMPLES;
@@ -306,8 +308,17 @@ function toBrush(obj) {
   let result = null;
   for (const mesh of meshesOf(obj)) {
     const g = bakedGeometry(mesh, mesh.matrixWorld);
+    let material = mesh.material;
+    if (material.vertexColors && g.attributes.color) {
+      // Boolean results have no vertex colors: use the average color of the soft shape
+      const c = g.attributes.color.array;
+      let r = 0, gr = 0, b = 0;
+      for (let i = 0; i < c.length; i += 3) { r += c[i]; gr += c[i + 1]; b += c[i + 2]; }
+      const n = Math.max(1, c.length / 3);
+      material = makeMaterial('#' + new THREE.Color(r / n, gr / n, b / n).getHexString(), material.userData.kind || 'normal', material.userData.opacity ?? 1, false);
+    }
     for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
-    const b = new Brush(g, mesh.material);
+    const b = new Brush(g, material);
     b.updateMatrixWorld();
     result = result ? evaluator.evaluate(result, b, ADDITION) : b;
   }
@@ -535,16 +546,9 @@ function loftGeometry(n) {
 function smoothGeometry(n) {
   const G = Clay.geom;
   const kids = n.children;
-  const field = (p) => {
-    let best = Infinity, color = null;
-    for (const c of kids) {
-      const d = G.sdfNode(c, p);
-      if (best === Infinity) { best = d; color = G.color(); continue; }
-      if (d < best) color = G.color();
-      best = G.sminK(best, d, n.k);
-    }
-    return [best, color];
-  };
+  // smooth, bevel and shell: the same field as in clay.js
+  let band = 0;
+  const field = (p) => { const d = G.smoothField(n, p, band); return [d, G.color()]; };
   // Bounds: build the parts once and measure them
   const tmp = new THREE.Group();
   kids.forEach((c) => tmp.add(buildNode(c, null)));
@@ -554,13 +558,25 @@ function smoothGeometry(n) {
   box.expandByScalar(n.k + box.getSize(new THREE.Vector3()).length() * 0.02);
   const size = box.getSize(new THREE.Vector3());
   const cell = Math.max(size.x, size.y, size.z) / n.detail;
+  band = cell * 3;
   const nx = Math.min(220, Math.ceil(size.x / cell)), ny = Math.min(220, Math.ceil(size.y / cell)), nz = Math.min(220, Math.ceil(size.z / cell));
   const o = box.min;
   const vals = new Float32Array((nx + 1) * (ny + 1) * (nz + 1));
   const vi = (i, j, k) => i + (nx + 1) * (j + (ny + 1) * k);
-  for (let k = 0; k <= nz; k++) {
-    for (let j = 0; j <= ny; j++) {
-      for (let i = 0; i <= nx; i++) vals[vi(i, j, k)] = field([o.x + i * cell, o.y + j * cell, o.z + k * cell])[0];
+  // Blocks far away from the surface are filled with one value (much faster)
+  const B = 4;
+  for (let bk = 0; bk <= nz; bk += B) {
+    for (let bj = 0; bj <= ny; bj += B) {
+      for (let bi = 0; bi <= nx; bi += B) {
+        const ie = Math.min(nx, bi + B - 1), je = Math.min(ny, bj + B - 1), ke = Math.min(nz, bk + B - 1);
+        const dc = field([o.x + (bi + ie) / 2 * cell, o.y + (bj + je) / 2 * cell, o.z + (bk + ke) / 2 * cell])[0];
+        const far = Math.abs(dc) > cell * (Math.hypot(ie - bi, je - bj, ke - bk) / 2 + 2);
+        for (let k = bk; k <= ke; k++) {
+          for (let j = bj; j <= je; j++) {
+            for (let i = bi; i <= ie; i++) vals[vi(i, j, k)] = far ? dc : field([o.x + i * cell, o.y + j * cell, o.z + k * cell])[0];
+          }
+        }
+      }
     }
   }
   // One vertex per cell that the surface passes through
@@ -621,11 +637,13 @@ function smoothGeometry(n) {
   const tmpC = new THREE.Color();
   for (let v = 0; v < pos.length; v += 3) {
     const [x, y, z] = [pos[v], pos[v + 1], pos[v + 2]];
+    if (n.blur) { nor[v + 1] = 1; } else {
     const gx = field([x + e, y, z])[0] - field([x - e, y, z])[0];
     const gy = field([x, y + e, z])[0] - field([x, y - e, z])[0];
     const gz = field([x, y, z + e])[0] - field([x, y, z - e])[0];
     const l = Math.hypot(gx, gy, gz) || 1;
     nor[v] = gx / l; nor[v + 1] = gy / l; nor[v + 2] = gz / l;
+    }
     // Blend the colors of parts that are about equally close
     let r = 0, g = 0, b = 0, wsum = 0;
     for (const c of kids) {
@@ -641,6 +659,8 @@ function smoothGeometry(n) {
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setIndex(idx);
+  // Rounded edges: normals from the mesh itself (the field would be slow here)
+  if (n.blur) geo.computeVertexNormals();
   return geo;
 }
 
@@ -665,6 +685,7 @@ function makeVertexColorMaterial(kind, opacity) {
   if (materialCache.has(key)) return materialCache.get(key);
   const m = makeMaterial('#ffffff', kind, opacity, false).clone();
   m.vertexColors = true;
+  m.userData = { kind, opacity };
   if (kind === 'glow') m.emissive = new THREE.Color('#000000');
   m.name = `${kind}-smooth`;
   materialCache.set(key, m);
@@ -772,6 +793,148 @@ function buildDeform(n) {
   return group;
 }
 
+// --- Subdivide: Loop subdivision, like Blender's "Subdivision Surface" -------
+
+function loopSubdivide(geo, levels) {
+  let g = geo.index ? geo : geo.clone();
+  for (const a of Object.keys(g.attributes)) if (a !== 'position') g.deleteAttribute(a);
+  g = mergeVertices(g, 1e-5);
+  let P = Array.from(g.attributes.position.array);
+  let T = Array.from(g.index.array);
+  for (let lv = 0; lv < levels && T.length / 3 < 400000; lv++) {
+    const nv = P.length / 3;
+    const edges = new Map();
+    const ek = (a, b) => (a < b ? a * nv + b : b * nv + a);
+    const nbr = Array.from({ length: nv }, () => new Set());
+    for (let t = 0; t < T.length; t += 3) {
+      for (let e = 0; e < 3; e++) {
+        const a = T[t + e], b = T[t + (e + 1) % 3], c = T[t + (e + 2) % 3];
+        const k = ek(a, b);
+        const rec = edges.get(k);
+        if (rec) rec.opp.push(c); else edges.set(k, { a, b, opp: [c], idx: -1 });
+        nbr[a].add(b); nbr[b].add(a);
+      }
+    }
+    const boundary = new Uint8Array(nv);
+    for (const r of edges.values()) if (r.opp.length !== 2) { boundary[r.a] = 1; boundary[r.b] = 1; }
+    const NP = new Array(nv * 3);
+    for (let v = 0; v < nv; v++) {
+      const n = nbr[v].size;
+      if (boundary[v] || n < 3) { NP[v * 3] = P[v * 3]; NP[v * 3 + 1] = P[v * 3 + 1]; NP[v * 3 + 2] = P[v * 3 + 2]; continue; }
+      const beta = n === 3 ? 3 / 16 : 3 / (8 * n);
+      let sx = 0, sy = 0, sz = 0;
+      for (const u of nbr[v]) { sx += P[u * 3]; sy += P[u * 3 + 1]; sz += P[u * 3 + 2]; }
+      NP[v * 3] = P[v * 3] * (1 - n * beta) + sx * beta;
+      NP[v * 3 + 1] = P[v * 3 + 1] * (1 - n * beta) + sy * beta;
+      NP[v * 3 + 2] = P[v * 3 + 2] * (1 - n * beta) + sz * beta;
+    }
+    let next = nv;
+    for (const r of edges.values()) {
+      r.idx = next++;
+      for (let k = 0; k < 3; k++) {
+        NP.push(r.opp.length === 2
+          ? (P[r.a * 3 + k] + P[r.b * 3 + k]) * 0.375 + (P[r.opp[0] * 3 + k] + P[r.opp[1] * 3 + k]) * 0.125
+          : (P[r.a * 3 + k] + P[r.b * 3 + k]) * 0.5);
+      }
+    }
+    const NT = [];
+    for (let t = 0; t < T.length; t += 3) {
+      const a = T[t], b = T[t + 1], c = T[t + 2];
+      const ab = edges.get(ek(a, b)).idx, bc = edges.get(ek(b, c)).idx, ca = edges.get(ek(c, a)).idx;
+      NT.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+    }
+    P = NP; T = NT;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  out.setIndex(T);
+  out.computeVertexNormals();
+  return out;
+}
+
+function buildSubdivide(n) {
+  const key = cacheKey(n);
+  let cached = smoothCache.now.get(key) || smoothCache.next.get(key);
+  if (!cached) {
+    const inner = new THREE.Group();
+    n.children.forEach((c) => inner.add(buildNode(c, null)));
+    inner.updateMatrixWorld(true);
+    cached = meshesOf(inner).map((mesh) => ({ geo: loopSubdivide(bakedGeometry(mesh, mesh.matrixWorld), n.levels), material: mesh.material }));
+    disposeTree(inner);
+  }
+  smoothCache.next.set(key, cached);
+  const group = new THREE.Group();
+  for (const { geo, material } of cached) {
+    const o = n.override;
+    const mesh = setupMesh(new THREE.Mesh(geo, o ? makeMaterial(o.color, o.material, o.opacity, false) : material));
+    mesh.userData.cached = true;
+    group.add(mesh);
+  }
+  group.name = 'subdivide';
+  return group;
+}
+
+// Identical shapes share one geometry (and can then be drawn as instances)
+let geoCache = new Map();
+let geoCacheNext = new Map();
+function sharedGeometry(n) {
+  const key = JSON.stringify([n.shape, n.dims, n.text, n.points, n.sections]);
+  let g = geoCache.get(key) || geoCacheNext.get(key);
+  if (!g) g = makeGeometry(n);
+  geoCacheNext.set(key, g);
+  return g;
+}
+
+// --- Instancing: many copies of the same thing are drawn in one go ----------
+// The single objects stay in the scene (on layer 1) for clicking and selecting,
+// but only one InstancedMesh per geometry + material is drawn.
+const INSTANCE_MIN = 12;
+const instanced = [];
+const instMatrix = new THREE.Matrix4();
+const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+
+function makeInstances(root) {
+  root.updateMatrixWorld(true);
+  const groups = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.userData.pickAs != null || !o.userData.cached) return;
+    const key = o.geometry.uuid + '|' + o.material.uuid;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  const out = [];
+  for (const list of groups.values()) {
+    if (list.length < INSTANCE_MIN) continue;
+    const inst = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
+    inst.castShadow = list[0].castShadow;
+    inst.receiveShadow = true;
+    inst.userData.cached = true;
+    inst.userData.proxies = list;
+    inst.raycast = () => {};
+    inst.name = 'instances';
+    list.forEach((m) => { m.layers.set(1); });
+    out.push(inst);
+  }
+  return out;
+}
+
+// Copies the place of every single object into its instance (also hides hidden ones)
+function syncInstances() {
+  if (!instanced.length) return;
+  modelRoot.updateMatrixWorld(true);
+  const inv = modelRoot.matrixWorld.clone().invert();
+  for (const inst of instanced) {
+    inst.userData.proxies.forEach((m, i) => {
+      let visible = true;
+      for (let a = m; a && a !== modelRoot; a = a.parent) if (!a.visible) { visible = false; break; }
+      inst.setMatrixAt(i, visible ? instMatrix.multiplyMatrices(inv, m.matrixWorld) : ZERO_MATRIX);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.computeBoundingBox();
+  }
+}
+
 // --- Putting it together -----------------------------------------------------
 
 // Every object gets a "path" (e.g. "2/0/3") so it can be found again
@@ -803,6 +966,8 @@ function buildNode(n, path) {
     obj = buildSmooth(n);
   } else if (n.type === 'deform') {
     obj = buildDeform(n);
+  } else if (n.type === 'subdivide') {
+    obj = buildSubdivide(n);
   } else if (n.type === 'csg') {
     try {
       obj = buildCsg(n);
@@ -811,7 +976,8 @@ function buildNode(n, path) {
     }
   } else {
     const open = OPEN_SHAPES.has(n.shape) || (n.shape === 'loft' && !n.dims.caps);
-    obj = new THREE.Mesh(makeGeometry(n), makeMaterial(n.color, n.material, n.opacity, open));
+    obj = new THREE.Mesh(sharedGeometry(n), makeMaterial(n.color, n.material, n.opacity, open));
+    obj.userData.cached = true;
     obj.name = n.shape;
     setupMesh(obj, n.material !== 'glow' && n.opacity > 0.3);
   }
@@ -828,7 +994,10 @@ function buildNode(n, path) {
 }
 
 function disposeTree(root) {
-  root.traverse((o) => { if (o.isMesh && !o.userData.cached) o.geometry.dispose(); });
+  root.traverse((o) => {
+    if (o.isInstancedMesh) o.dispose();
+    else if (o.isMesh && !o.userData.cached) o.geometry.dispose();
+  });
 }
 
 function updateLightForModel() {
@@ -959,8 +1128,15 @@ function setShading(s) { shading = s; applyShading(); }
 // Running the code
 // ============================================================================
 
+// Slider values while dragging (written into the code when the slider is let go)
+let paramOverrides = {};
+// Own parts saved with "Save as part":  { name: "define name ... end" }
+const LIBRARY_KEY = 'claystudio.library';
+let userLibrary = (() => { try { return JSON.parse(localStorage.getItem(LIBRARY_KEY)) || {}; } catch { return {}; } })();
+
 let errorLine = null;
 let selectedLine = null;
+let agentMarks = null; // lines an agent just changed: { from, to }
 let lastError = null;
 let lastResult = null;
 let lineUses = new Map();
@@ -982,18 +1158,27 @@ function countLines(nodes, map = new Map()) {
   return map;
 }
 
-function rebuild() {
-  const src = codeEl.value;
-  localStorage.setItem(STORAGE_KEY, src);
+function saveCode(src) {
+  if (!activeScene) return;
+  activeScene.code = src;
+  persistScenesSoon();
+}
+
+// preview: code that is not in the editor yet (half-written by an AI or agent).
+// Errors in a preview are ignored and the last good model stays.
+function rebuild(preview = null) {
+  const src = preview ?? codeEl.value;
+  if (preview == null) saveCode(src);
   let result;
   const t0 = performance.now();
   try {
-    result = Clay.run(src);
+    result = Clay.run(src, { params: paramOverrides, library: userLibrary });
   } catch (e) {
-    showError(e);
+    if (preview == null) showError(e);
     return false;
   }
   const newRoot = new THREE.Group();
+  geoCacheNext = new Map();
   csgCacheNext = new Map();
   smoothCache.next = new Map();
   buildingMap = new Map();
@@ -1001,9 +1186,14 @@ function rebuild() {
     result.nodes.forEach((n, i) => newRoot.add(buildNode(n, String(i))));
   } catch (e) {
     disposeTree(newRoot);
-    showError(e.line ? e : { message: 'Error while building: ' + e.message });
+    for (const [k, g] of geoCacheNext) if (!geoCache.has(k)) g.dispose();
+    geoCacheNext = geoCache;
+    if (preview == null) showError(e.line ? e : { message: 'Error while building: ' + e.message });
     return false;
   }
+  for (const [k, g] of geoCache) if (!geoCacheNext.has(k)) g.dispose();
+  geoCache = geoCacheNext;
+  const newInstances = makeInstances(newRoot);
   // Free CSG results that are no longer needed
   for (const [k, v] of csgCache) if (!csgCacheNext.has(k)) v.geometry.dispose();
   csgCache = csgCacheNext;
@@ -1021,15 +1211,21 @@ function rebuild() {
   disposeTree(modelRoot);
   modelRoot.clear();
   for (const c of [...newRoot.children]) modelRoot.add(c);
+  instanced.length = 0;
+  for (const inst of newInstances) { modelRoot.add(inst); instanced.push(inst); }
   objByPath = buildingMap;
   applyShading();
   applyHidden();
   updateLightForModel();
-  statusEl.className = 'ok';
-  statusEl.textContent = 'All good';
-  statusEl.title = '';
+  if (preview == null) {
+    statusEl.className = 'ok';
+    statusEl.textContent = 'All good';
+    statusEl.title = '';
+  }
   const ms = Math.round(performance.now() - t0);
-  statsEl.textContent = `${result.shapes} ${result.shapes === 1 ? 'shape' : 'shapes'} · ${ms} ms`;
+  const instCount = instanced.reduce((t, i) => t + i.count, 0);
+  statsEl.textContent = `${result.shapes} ${result.shapes === 1 ? 'shape' : 'shapes'}${instCount ? ` (${instCount} as instances)` : ''} · ${ms} ms`;
+  renderParams(result.params);
   restoreSelection();
   renderTree();
   renderHighlight();
@@ -1117,7 +1313,8 @@ function renderHighlight() {
   let gutter = '';
   lines.forEach((l, i) => {
     const n = i + 1;
-    const cls = n === errorLine ? 'err' : n === selectedLine ? 'sel' : '';
+    const cls = n === errorLine ? 'err' : n === selectedLine ? 'sel'
+      : agentMarks && n >= agentMarks.from && n <= agentMarks.to ? 'agent' : '';
     html += `<span class="line${cls ? ' mark ' + cls : ''}">${highlightLine(l, defined)}</span>\n`;
     gutter += `<span class="${cls}">${n}</span>\n`;
   });
@@ -1267,10 +1464,13 @@ function nodeLabel(n) {
 }
 
 function baseLabel(n) {
-  if (n.type === 'smooth') return ['◍', 'Smooth'];
+  if (n.type === 'smooth') return n.op === 'bevel' ? ['◰', 'Bevel'] : n.op === 'shell' ? ['◌', 'Shell'] : ['◍', 'Smooth'];
+  if (n.type === 'subdivide') return ['◎', 'Subdivide ' + n.levels];
   if (n.type === 'deform') return ['⌒', 'Deform'];
   if (n.type === 'group') {
     if (n.name === 'array') return ['⁂', 'Copies (array)'];
+    if (n.name === 'scatter') return ['⁘', 'Scatter'];
+    if (n.name === 'along') return ['⤳', 'Along a curve'];
     if (/^Copy \d+$/.test(n.name || '')) return ['▫', n.name];
     return ['▣', n.name || 'Group'];
   }
@@ -1417,6 +1617,7 @@ gizmo.addEventListener('dragging-changed', (e) => {
 });
 gizmo.addEventListener('objectChange', () => {
   if (selectionBox) selectionBox.update();
+  syncInstances();
   updatePropsLive();
 });
 
@@ -1483,6 +1684,7 @@ function toggleHide() {
 function showAll() { hiddenPaths.clear(); applyHidden(); renderTree(); }
 function applyHidden() {
   for (const [p, o] of objByPath) o.visible = !hiddenPaths.has(p);
+  syncInstances();
 }
 
 function addTemplate(t) {
@@ -1508,6 +1710,7 @@ function pickAt(x, y) {
   const r = canvas.getBoundingClientRect();
   pointer.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
+  raycaster.layers.enableAll();
   for (const hit of raycaster.intersectObjects(modelRoot.children, true)) {
     let visible = true;
     for (let a = hit.object; a; a = a.parent) if (!a.visible) visible = false;
@@ -1744,8 +1947,138 @@ function fileBase() {
 
 function setDirty(v) {
   dirty = v;
+  if (activeScene && activeScene.dirty !== v) { activeScene.dirty = v; renderTabs(); persistScenesSoon(); }
   document.title = `${dirty ? '• ' : ''}${$('title').value || 'Model'} – ClayStudio`;
-  if (desktop) desktop.setDirty(dirty);
+  // Closing the window asks if any tab has unsaved changes
+  if (desktop) desktop.setDirty(scenes.some((sc) => sc.dirty));
+}
+
+// ============================================================================
+// Scenes: several models open at once, as tabs
+// ============================================================================
+
+const SCENES_KEY = 'claystudio.scenes';
+const ACTIVE_SCENE_KEY = 'claystudio.activeScene';
+let scenes = [];
+let activeScene = null;
+let persistTimer = 0;
+const newSceneId = () => Math.random().toString(36).slice(2, 10);
+
+function loadScenes() {
+  try { scenes = JSON.parse(localStorage.getItem(SCENES_KEY)) || []; } catch { scenes = []; }
+  scenes = scenes.filter((sc) => sc && typeof sc.code === 'string')
+    .map((sc) => ({ id: sc.id || newSceneId(), title: sc.title || 'Model', code: sc.code, path: sc.path || null, dirty: !!sc.dirty }));
+  if (!scenes.length) {
+    // First start with tabs: take the model from before
+    scenes.push({ id: newSceneId(), title: localStorage.getItem(TITLE_KEY) || 'My Model', code: localStorage.getItem(STORAGE_KEY) ?? CLAY_EXAMPLES['Start'], path: null, dirty: false });
+  }
+  activeScene = scenes.find((sc) => sc.id === localStorage.getItem(ACTIVE_SCENE_KEY)) || scenes[0];
+}
+
+function persistScenes() {
+  clearTimeout(persistTimer);
+  persistTimer = 0;
+  localStorage.setItem(SCENES_KEY, JSON.stringify(scenes.map(({ id, title, code, path, dirty: d }) => ({ id, title, code, path, dirty: d }))));
+  if (activeScene) localStorage.setItem(ACTIVE_SCENE_KEY, activeScene.id);
+}
+function persistScenesSoon() {
+  if (!persistTimer) persistTimer = setTimeout(persistScenes, 400);
+}
+window.addEventListener('beforeunload', persistScenes);
+
+function setTitle(t, updateInput = true) {
+  if (updateInput) $('title').value = t;
+  if (activeScene) activeScene.title = t;
+  localStorage.setItem(TITLE_KEY, t);
+  renderTabs();
+  persistScenesSoon();
+}
+
+function renderTabs() {
+  const el = $('tabs');
+  if (!el) return;
+  el.innerHTML = scenes.map((sc) => `<div class="tab${sc === activeScene ? ' on' : ''}${sc.agent ? ' agent' : ''}" data-id="${sc.id}" title="${escapeHtml(sc.path || sc.title)}">
+      <span class="tab-title">${escapeHtml(sc.title || 'Model')}</span>${sc.dirty ? '<span class="tab-dot">●</span>' : ''}
+      <button class="tab-x" data-close="${sc.id}" title="Close">×</button></div>`).join('')
+    + '<button class="tab-add" id="tab-add" title="New scene (Ctrl+T)">＋</button>';
+}
+
+// Remembers code, file, title and camera of the open tab
+function captureScene() {
+  if (!activeScene) return;
+  activeScene.code = codeEl.value;
+  activeScene.title = $('title').value;
+  activeScene.path = currentPath;
+  activeScene.dirty = dirty;
+  activeScene.view = camera === perspCam ? { pos: camera.position.toArray(), target: controls.target.toArray() } : null;
+}
+
+function activateScene(sc) {
+  if (!sc || sc === activeScene) return;
+  captureScene();
+  activeScene = sc;
+  paramOverrides = {};
+  currentPath = sc.path;
+  $('title').value = sc.title;
+  setCode(sc.code, !sc.view);
+  if (sc.view) {
+    if (camera !== perspCam) setOrtho(false);
+    camera.position.fromArray(sc.view.pos);
+    controls.target.fromArray(sc.view.target);
+    controls.update();
+  }
+  setDirty(sc.dirty);
+  renderTabs();
+  persistScenes();
+}
+
+function newScene(title = 'My Model', code = '') {
+  captureScene();
+  const sc = { id: newSceneId(), title, code, path: null, dirty: false };
+  const i = scenes.indexOf(activeScene);
+  scenes.splice(i + 1, 0, sc);
+  activateScene(sc);
+  return sc;
+}
+
+function closeScene(sc) {
+  if (sc.dirty && !confirm(`"${sc.title}" is not saved to a file. Close it anyway?`)) return;
+  const i = scenes.indexOf(sc);
+  if (scenes.length === 1) newScene('My Model', '// My Model\n\ncube size 1 at 0 0.5 0\n');
+  scenes.splice(scenes.indexOf(sc), 1);
+  if (sc === activeScene) {
+    activeScene = null;
+    activateScene(scenes[Math.min(i, scenes.length - 1)]);
+  }
+  renderTabs();
+  persistScenes();
+  setDirty(dirty);
+}
+
+$('tabs').addEventListener('click', (e) => {
+  const close = e.target.closest('[data-close]');
+  if (close) { closeScene(scenes.find((sc) => sc.id === close.dataset.close)); return; }
+  if (e.target.closest('#tab-add')) { newModel(); return; }
+  const tab = e.target.closest('.tab');
+  if (tab) activateScene(scenes.find((sc) => sc.id === tab.dataset.id));
+});
+$('tabs').addEventListener('auxclick', (e) => {
+  const tab = e.target.closest('.tab');
+  if (tab && e.button === 1) closeScene(scenes.find((sc) => sc.id === tab.dataset.id));
+});
+$('tabs').addEventListener('dblclick', (e) => {
+  if (e.target.closest('.tab')) { $('title').focus(); $('title').select(); }
+});
+
+// For agents: open a scene by name (and create it if asked)
+function sceneByName(name, create, code) {
+  const key = String(name).trim().toLowerCase();
+  let sc = scenes.find((x) => x.title.toLowerCase() === key);
+  if (!sc) {
+    if (!create) throw new Error(`There is no scene "${name}". Open scenes: ${scenes.map((x) => x.title).join(', ')}`);
+    sc = newScene(String(name).trim(), code ?? '');
+  } else activateScene(sc);
+  return sc;
 }
 
 function flash(msg) {
@@ -1778,11 +2111,15 @@ async function saveBytes(bytes, ext, mime) {
   return name;
 }
 
+// Opens code in a new tab (or in this tab if it is still empty / an unchanged example)
 function loadFile(name, text, path = null) {
+  const title = name.replace(/\.(clay|txt)$/i, '');
+  const open = path && scenes.find((sc) => sc.path === path);
+  if (open) { activateScene(open); return; }
+  if (dirty || !isUnchanged()) newScene(title, text);
+  else { $('title').value = title; setCode(text); }
   currentPath = path;
-  $('title').value = name.replace(/\.(clay|txt)$/i, '');
-  localStorage.setItem(TITLE_KEY, $('title').value);
-  setCode(text);
+  setTitle(title);
   setDirty(false);
 }
 
@@ -1792,7 +2129,8 @@ async function saveClay(saveAs = false) {
     const path = await desktop.saveClay({ path: saveAs ? null : currentPath, name: fileBase() + '.clay', text });
     if (!path) return;
     currentPath = path;
-    $('title').value = path.split(/[\\/]/).pop().replace(/\.clay$/i, '');
+    activeScene.path = path;
+    setTitle(path.split(/[\\/]/).pop().replace(/\.clay$/i, ''));
     flash('Saved: ' + path);
   } else {
     download(text, fileBase() + '.clay', 'text/plain');
@@ -1802,17 +2140,12 @@ async function saveClay(saveAs = false) {
 }
 
 async function openClay() {
-  if (!confirmDiscard()) return;
   if (desktop) {
     const f = await desktop.openClay();
     if (f) loadFile(f.name, f.text, f.path);
   } else {
     $('file-input').click();
   }
-}
-
-function confirmDiscard() {
-  return !dirty || isUnchanged() || confirm('Your current code is not saved. Continue anyway?');
 }
 
 const EXPORT_MIME = { stl: 'model/stl', obj: 'text/plain', glb: 'model/gltf-binary', png: 'image/png' };
@@ -1825,6 +2158,7 @@ async function exportBytes(kind) {
   const shade = shading;
   modelRoot.rotation.y = 0;
   setShading('material');
+  if (kind !== 'png') instanced.forEach((i) => modelRoot.remove(i));
   modelRoot.updateMatrixWorld(true);
   try {
     if (kind === 'stl') {
@@ -1850,6 +2184,7 @@ async function exportBytes(kind) {
     if (selectionBox) selectionBox.visible = true;
     return new Uint8Array(await blob.arrayBuffer());
   } finally {
+    instanced.forEach((i) => { if (!i.parent) modelRoot.add(i); });
     modelRoot.rotation.y = spin;
     setShading(shade);
   }
@@ -1888,11 +2223,7 @@ function isUnchanged() {
 }
 
 function newModel() {
-  if (!confirmDiscard()) return;
-  currentPath = null;
-  $('title').value = 'My Model';
-  setCode('// My Model\n\ncube size 1 at 0 0.5 0\n');
-  setDirty(false);
+  newScene('My Model', '// My Model\n\ncube size 1 at 0 0.5 0\n');
   codeEl.focus();
 }
 
@@ -1901,12 +2232,8 @@ for (const name of Object.keys(CLAY_EXAMPLES)) exSelect.add(new Option(name, nam
 exSelect.addEventListener('change', () => {
   const name = exSelect.value;
   exSelect.value = '';
-  if (!name || !confirmDiscard()) return;
-  currentPath = null;
-  $('title').value = name;
-  localStorage.setItem(TITLE_KEY, name);
-  setCode(CLAY_EXAMPLES[name]);
-  setDirty(false);
+  if (!name) return;
+  loadFile(name, CLAY_EXAMPLES[name]);
 });
 
 $('btn-new').addEventListener('click', newModel);
@@ -1917,15 +2244,169 @@ $('file-input').addEventListener('change', async (e) => {
   e.target.value = '';
   if (f) loadFile(f.name, await f.text());
 });
-$('title').addEventListener('input', () => { localStorage.setItem(TITLE_KEY, $('title').value); setDirty(dirty); });
+$('title').addEventListener('input', () => { setTitle($('title').value, false); setDirty(dirty); });
 
 // Dropping a file on the window opens it
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
-  if (f && confirmDiscard()) loadFile(f.name, await f.text(), desktop ? desktop.pathOf(f) : null);
+  if (f) loadFile(f.name, await f.text(), desktop ? desktop.pathOf(f) : null);
 });
+
+// ============================================================================
+// Sliders:  param height 2 from 0.5 to 5
+// ============================================================================
+
+let paramKey = '';
+function renderParams(list) {
+  const box = $('params');
+  if (!list || !list.length) { box.hidden = true; paramKey = ''; return; }
+  box.hidden = false;
+  const key = list.map((p) => [p.name, p.min, p.max, p.step, p.line].join(':')).join('|');
+  if (key !== paramKey) {
+    paramKey = key;
+    $('params-list').innerHTML = list.map((p) => `
+      <label class="param" data-name="${escapeHtml(p.name)}" data-line="${p.line}">
+        <span class="param-name" title="Line ${p.line}">${escapeHtml(p.name)}</span>
+        <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${p.value}">
+        <span class="param-val">${fmt(p.value)}</span>
+      </label>`).join('');
+  }
+  for (const p of list) {
+    const row = $('params-list').querySelector(`.param[data-name="${CSS.escape(p.name)}"]`);
+    if (!row) continue;
+    const input = row.querySelector('input');
+    if (document.activeElement !== input) input.value = p.value;
+    row.querySelector('.param-val').textContent = fmt(p.value);
+  }
+}
+
+let paramTimer = 0;
+$('params-list').addEventListener('input', (e) => {
+  const row = e.target.closest('.param');
+  if (!row) return;
+  paramOverrides[row.dataset.name] = Number(e.target.value);
+  row.querySelector('.param-val').textContent = fmt(Number(e.target.value));
+  if (!paramTimer) paramTimer = setTimeout(() => { paramTimer = 0; rebuild(); }, 30);
+});
+// Letting go writes the value into the code (so it is saved and Ctrl+Z works)
+$('params-list').addEventListener('change', (e) => {
+  const row = e.target.closest('.param');
+  if (!row) return;
+  const name = row.dataset.name;
+  const lineNo = Number(row.dataset.line);
+  const line = codeLine(lineNo);
+  const m = /^(\s*\S+\s+\S+\s+)([-+]?(?:\d+\.?\d*|\.\d+))(?=\s|$)/.exec(line);
+  delete paramOverrides[name];
+  if (m) {
+    const [start] = lineOffset(lineNo);
+    applyEdit(start + m[1].length, start + m[1].length + m[2].length, fmt(Number(e.target.value)));
+  } else {
+    paramOverrides[name] = Number(e.target.value); // value is math: keep it as a slider value only
+    rebuild();
+  }
+});
+$('params-head').addEventListener('click', () => $('params').classList.toggle('closed'));
+
+// ============================================================================
+// Parts library:  use wheel radius 0.5
+// ============================================================================
+
+function partUseLine(name, params) {
+  return `use ${name}${params.map((p) => ` ${p.name} ${p.def ?? 1}`).join('')}`;
+}
+function partParams(src) {
+  try {
+    const d = Clay.parse(src).find((st) => st.k === 'define');
+    return d ? d.params : [];
+  } catch { return []; }
+}
+function insertLine(text) {
+  const v = codeEl.value;
+  const at = codeEl.selectionEnd;
+  const lineEnd = v.indexOf('\n', at) < 0 ? v.length : v.indexOf('\n', at);
+  const lineStart = v.lastIndexOf('\n', at - 1) + 1;
+  const indent = /^\s*/.exec(v.slice(lineStart, lineEnd))[0];
+  applyEdit(lineEnd, lineEnd, (v.length ? '\n' : '') + indent + text);
+  const pos = lineEnd + (v.length ? 1 : 0) + indent.length + text.length;
+  codeEl.setSelectionRange(pos, pos);
+}
+
+function openParts() {
+  const own = Object.entries(userLibrary);
+  const card = (name, doc, src, mine) => {
+    const params = partParams(src);
+    return `<div class="part">
+      <div><b>${escapeHtml(name)}</b> <span class="hint-small">${escapeHtml(doc)}</span></div>
+      <code>${escapeHtml(partUseLine(name, params))}</code>
+      <div class="row">
+        <button class="btn small" data-insert="${escapeHtml(name)}">Insert</button>
+        <button class="btn small" data-copy="${escapeHtml(name)}" data-mine="${mine ? 1 : ''}">Copy code to edit</button>
+        ${mine ? `<button class="btn small" data-remove="${escapeHtml(name)}">Remove</button>` : ''}
+      </div></div>`;
+  };
+  $('parts-body').innerHTML = `
+    <p>Write <code>use name</code> and the part appears. Change its values after the name, e.g. <code>use wheel radius 1 spokes 8 at 2 0.5 0</code>.</p>
+    <div class="row"><button class="btn" id="part-save">＋ Save the "define" at the cursor as my part</button></div>
+    <p class="hint-small" id="part-status"></p>
+    ${own.length ? '<h3>My parts</h3>' + own.map(([n, src]) => card(n, 'own part', src, true)).join('') : ''}
+    <h3>Built-in parts</h3>
+    ${Object.entries(Clay.LIBRARY).map(([n, p]) => card(n, p.doc, p.src, false)).join('')}`;
+  $('parts-dialog').hidden = false;
+}
+
+function saveDefineAsPart() {
+  const st = $('part-status');
+  const lines = codeEl.value.split('\n');
+  const lineNo = codeEl.value.slice(0, codeEl.selectionStart).split('\n').length;
+  // Walk up to the "define" that contains the cursor
+  for (let i = lineNo; i >= 1; i--) {
+    if (/^\s*(define|definiere)\s/i.test(lines[i - 1])) {
+      const [from, to] = blockRange(i);
+      if (to >= lineNo) return storePart(lines.slice(from - 1, to).join('\n'));
+    }
+  }
+  st.className = 'hint-small warn';
+  st.textContent = 'Put the cursor inside a "define … end" block first.';
+  return null;
+
+  function storePart(src) {
+    const name = /^\s*\S+\s+([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)/.exec(src)[1];
+    const indent = /^\s*/.exec(src)[0];
+    const clean = src.split('\n').map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l)).join('\n');
+    try { Clay.run(clean + '\nuse ' + name); } catch (e) {
+      st.className = 'hint-small warn';
+      st.textContent = 'This part has an error: ' + e.message;
+      return null;
+    }
+    userLibrary[name] = clean;
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(userLibrary));
+    openParts();
+    $('part-status').className = 'hint-small ok';
+    $('part-status').textContent = `✓ Saved "${name}". Use it in any model with:  use ${name}`;
+    rebuild();
+    return name;
+  }
+}
+
+$('parts-body').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'part-save') { saveDefineAsPart(); return; }
+  const name = b.dataset.insert || b.dataset.copy || b.dataset.remove;
+  const src = userLibrary[name] || (Clay.LIBRARY[name] && Clay.LIBRARY[name].src.trim());
+  if (b.dataset.insert) { $('parts-dialog').hidden = true; insertLine(partUseLine(name, partParams(src))); }
+  if (b.dataset.copy) { $('parts-dialog').hidden = true; insertLine(src); }
+  if (b.dataset.remove) {
+    delete userLibrary[name];
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(userLibrary));
+    openParts();
+    rebuild();
+  }
+});
+$('btn-parts').addEventListener('click', openParts);
+$('parts-close').addEventListener('click', () => { $('parts-dialog').hidden = true; });
 
 // ============================================================================
 // Buttons, keyboard, menu
@@ -1962,6 +2443,14 @@ const isTyping = (el) => el && (el.tagName === 'TEXTAREA' || el.tagName === 'INP
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Control' && !ctrlDown) { ctrlDown = true; updateSnap(); }
   const mod = e.ctrlKey || e.metaKey;
+  // Tabs: Ctrl+T = new scene, Ctrl+Tab = next scene
+  if (mod && e.key.toLowerCase() === 't' && !e.shiftKey) { e.preventDefault(); newModel(); return; }
+  if (e.ctrlKey && e.key === 'Tab' && scenes.length > 1) {
+    e.preventDefault();
+    const i = scenes.indexOf(activeScene);
+    activateScene(scenes[(i + (e.shiftKey ? -1 : 1) + scenes.length) % scenes.length]);
+    return;
+  }
   // The browser has no app menu: handle shortcuts ourselves
   if (!desktop) {
     const k = e.key.toLowerCase();
@@ -1978,6 +2467,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('add-menu').hidden) { closeAddMenu(); return; }
   if (e.key === 'Escape' && !$('claude-dialog').hidden) { $('claude-dialog').hidden = true; return; }
   if (e.key === 'Escape' && !$('versions-dialog').hidden) { $('versions-dialog').hidden = true; return; }
+  if (e.key === 'Escape' && !$('parts-dialog').hidden) { $('parts-dialog').hidden = true; return; }
   if (isTyping(document.activeElement)) return;
 
   // Views like Blender's numpad (Ctrl = from the other side)
@@ -2030,7 +2520,7 @@ if (desktop) {
       case 'versions': return openVersions();
     }
   });
-  desktop.onOpenFile((f) => { if (confirmDiscard()) loadFile(f.name, f.text, f.path); });
+  desktop.onOpenFile((f) => loadFile(f.name, f.text, f.path));
 }
 
 // Dragging the dividers
@@ -2065,6 +2555,7 @@ function statusInfo() {
     objects: lastResult ? lastResult.nodes.length : 0,
     size,
     title: $('title').value,
+    scene: activeScene ? activeScene.title : null,
   };
 }
 
@@ -2191,22 +2682,113 @@ async function screenshots(p) {
   return out;
 }
 
-function claudeActivity(msg) {
-  $('btn-claude').classList.add('connected');
-  flash('✦ Claude: ' + msg);
+// Picture of other code (for AI variants), without touching the current model
+async function thumbnailOf(src, size = 320) {
+  let result;
+  try { result = Clay.run(src, { library: userLibrary }); } catch { return null; }
+  const temp = new THREE.Group();
+  try { result.nodes.forEach((n) => temp.add(buildNode(n, null))); } catch { disposeTree(temp); return null; }
+  const saved = [...modelRoot.children];
+  saved.forEach((c) => modelRoot.remove(c));
+  modelRoot.add(temp);
+  try {
+    const [img] = await screenshots({ view: 'iso', size });
+    return img.data;
+  } finally {
+    modelRoot.remove(temp);
+    disposeTree(temp);
+    saved.forEach((c) => modelRoot.add(c));
+  }
 }
 
+// --- Live view: see what an agent (Claude via MCP) is doing -----------------------
+
+let agentIdleTimer = 0;
+function claudeActivity(msg, icon = '✦') {
+  $('btn-claude').classList.add('connected');
+  const feed = $('agent-feed');
+  const row = document.createElement('div');
+  row.textContent = `${icon} ${msg}`;
+  $('agent-list').prepend(row);
+  while ($('agent-list').children.length > 6) $('agent-list').lastChild.remove();
+  feed.hidden = false;
+  feed.classList.remove('fade');
+  viewport.classList.add('live');
+  if (activeScene && !activeScene.agent) { activeScene.agent = true; renderTabs(); }
+  clearTimeout(agentIdleTimer);
+  agentIdleTimer = setTimeout(() => {
+    viewport.classList.remove('live');
+    feed.classList.add('fade');
+    scenes.forEach((sc) => { sc.agent = false; });
+    renderTabs();
+  }, 5000);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let agentAnimate = localStorage.getItem('claystudio.agentAnimate') !== '0';
+
+// Writes an agent's change into the editor (Ctrl+Z works), then lets the
+// model grow line by line in the 3D view while the new lines light up.
+async function agentWrite(start, end, text) {
+  const before = codeEl.value;
+  const back = document.activeElement;
+  const top = codeEl.scrollTop;
+  codeEl.focus({ preventScroll: true });
+  codeEl.setSelectionRange(start, end);
+  insertText(text);
+  clearTimeout(runTimer);
+  hideComplete();
+  codeEl.scrollTop = top;
+  if (back && back !== codeEl && back !== document.body && back.focus) back.focus({ preventScroll: true });
+  const a = before.split('\n');
+  const b = codeEl.value.split('\n');
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let q = 0;
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  const from = p + 1;
+  const to = Math.max(from, b.length - q);
+  scrollToLine(from);
+  const changed = to - from + 1;
+  if (agentAnimate && changed >= 4) {
+    const per = Math.max(1, Math.ceil(changed / 30));
+    for (let upto = from - 1 + per; upto < to; upto += per) {
+      agentMarks = { from, to: upto };
+      renderHighlight();
+      rebuild(Clay.autoClose(b.slice(0, upto).join('\n')));
+      await sleep(40);
+    }
+  }
+  agentMarks = { from, to };
+  const ok = rebuildNow();
+  clearTimeout(agentWrite.timer);
+  agentWrite.timer = setTimeout(() => { agentMarks = null; renderHighlight(); }, 2500);
+  return ok;
+}
+
+const sceneList = () => scenes.map((sc) => ({ name: sc.title, open: sc === activeScene, lines: (sc === activeScene ? codeEl.value : sc.code).split('\n').length, unsaved: !!sc.dirty }));
+
 async function mcpCall(method, p = {}) {
+  // Most tools can work on another tab:  scene: "Car"
+  if (p.scene != null && String(p.scene).trim() && !['scenes', 'open_scene', 'examples'].includes(method)) {
+    const before = activeScene;
+    const sc = sceneByName(p.scene, method === 'set_code');
+    if (sc !== before) claudeActivity(`opened the scene "${sc.title}"`, '▤');
+  }
   switch (method) {
     case 'get_code':
-      return { ...statusInfo(), code: codeEl.value };
+      claudeActivity('reads the code', '👀');
+      return { ...statusInfo(), scene: activeScene.title, code: codeEl.value };
     case 'set_code': {
       if (typeof p.code !== 'string') throw new Error('"code" is missing.');
-      if (p.title) { $('title').value = String(p.title); localStorage.setItem(TITLE_KEY, $('title').value); }
+      if (p.title) setTitle(String(p.title));
       selPath = null;
-      applyEdit(0, codeEl.value.length, p.code);
-      if (!lastError) fitView();
-      claudeActivity('rewrote the code');
+      const lines = p.code.split('\n').length;
+      claudeActivity(`writes the code (${lines} lines)`, '✎');
+      const fresh = !codeEl.value.trim();
+      await agentWrite(0, codeEl.value.length, p.code);
+      if (!lastError && (fresh || p.fit !== false)) fitView();
+      if (lastError) claudeActivity(`got an error in line ${lastError.line || '?'}`, '⚠');
       return statusInfo();
     }
     case 'edit_code': {
@@ -2214,14 +2796,31 @@ async function mcpCall(method, p = {}) {
       const i = v.indexOf(p.old_text);
       if (!p.old_text || i < 0) throw new Error('old_text was not found in the code. Read the code again with get_code.');
       if (v.indexOf(p.old_text, i + 1) >= 0) throw new Error('old_text appears more than once. Include more text so it is unique.');
-      applyEdit(i, i + p.old_text.length, String(p.new_text ?? ''));
-      claudeActivity('changed the code');
+      const line = v.slice(0, i).split('\n').length;
+      claudeActivity(`changes line ${line}`, '✎');
+      await agentWrite(i, i + p.old_text.length, String(p.new_text ?? ''));
+      if (lastError) claudeActivity(`got an error in line ${lastError.line || '?'}`, '⚠');
       return statusInfo();
     }
-    case 'screenshot':
+    case 'screenshot': {
+      const views = Array.isArray(p.views) && p.views.length ? p.views : [p.view || 'iso'];
+      claudeActivity(`looks at the model (${views.join(', ')}${p.focus ? ', zoom on ' + [].concat(p.focus).join(', ') : ''})`, '📷');
+      viewport.classList.add('flash');
+      setTimeout(() => viewport.classList.remove('flash'), 250);
       return { ...statusInfo(), images: await screenshots(p) };
+    }
     case 'scene':
+      claudeActivity('checks the parts and sizes', '📐');
       return sceneInfo();
+    case 'scenes':
+      return { scenes: sceneList() };
+    case 'open_scene': {
+      if (!p.name || !String(p.name).trim()) throw new Error('"name" is missing.');
+      const existed = scenes.some((sc) => sc.title.toLowerCase() === String(p.name).trim().toLowerCase());
+      const sc = sceneByName(p.name, p.create !== false);
+      claudeActivity(`${existed ? 'opened' : 'made'} the scene "${sc.title}"`, '▤');
+      return { ...statusInfo(), scene: sc.title, created: !existed, code: codeEl.value, scenes: sceneList() };
+    }
     case 'export': {
       const kind = String(p.format || 'glb').toLowerCase();
       const data = await exportBytes(kind);
@@ -2466,7 +3065,7 @@ const CSS_COLORS = ['red', 'green', 'blue', 'yellow', 'orange', 'purple', 'pink'
   'tomato', 'khaki', 'tan', 'chocolate', 'crimson', 'indigo', 'lavender', 'ivory', 'wheat', 'sienna', 'peru', 'plum'];
 const DE_WORDS = Object.keys(Clay.ALIASES);
 const KIND_LABEL = { shape: 'shape', block: 'block', stmt: 'command', prop: 'property', func: 'function', mat: 'material',
-  color: 'color', var: 'variable', def: 'your part', name: 'part name', word: 'word' };
+  color: 'color', var: 'variable', def: 'your part', name: 'part name', word: 'word', part: 'part', value: 'part value' };
 
 function completionWords(lineBefore, code) {
   const words = [];
@@ -2490,6 +3089,12 @@ function completionWords(lineBefore, code) {
     if (m) names.add(m[1]);
   }
 
+  if (Clay.kw(tokens[0] || '') === 'use') {
+    if (tokens.length === 2) { add([...Object.keys(Clay.LIBRARY), ...Object.keys(userLibrary)], 'part'); add(defs, 'def'); return words; }
+    const name = tokens[1].toLowerCase();
+    const src = userLibrary[tokens[1]] || (Clay.LIBRARY[name] && Clay.LIBRARY[name].src);
+    if (src) add(partParams(src).map((p) => p.name), 'value');
+  }
   if (prev === 'material') { add([...Clay.MATERIALS, ...Object.keys(Clay.MATERIAL_ALIASES)], 'mat'); return words; }
   if (prev === 'color') { add(CSS_COLORS, 'color'); add(Object.keys(Clay.COLOR_ALIASES), 'color'); }
   if (prev === 'on') { add([...names].map((n) => `"${n}"`), 'name'); return words; }
@@ -2557,7 +3162,7 @@ function renderComplete() {
   const { items, index, typed } = complete;
   completeEl.innerHTML = items.map((it, i) =>
     `<div class="${i === index ? 'on' : ''}" data-i="${i}"><b><u>${escapeHtml(it.w.slice(0, typed.length))}</u>${escapeHtml(it.w.slice(typed.length))}</b><small>${KIND_LABEL[it.kind]}</small></div>`,
-  ).join('') + '<p class="tip">Tab = insert · ↑↓ = choose · Esc = close</p>';
+  ).join('') + `<p class="tip">${escapeHtml(docLine(items[index].w) || 'Tab = insert · ↑↓ = choose · Esc = close')}</p>`;
   const { x, y } = caretXY(complete.start);
   const area = $('code-area');
   completeEl.hidden = false;
@@ -2572,9 +3177,18 @@ function renderComplete() {
 
 function acceptComplete(i = complete.index) {
   const it = complete.items[i];
+  const doc = DOCS[Clay.kw(it.w)];
+  const lineStart = codeEl.value.lastIndexOf('\n', complete.start - 1) + 1;
+  const firstOnLine = !codeEl.value.slice(lineStart, complete.start).trim();
+  if (doc && doc.snip && firstOnLine && ['stmt', 'shape', 'block'].includes(it.kind) && it.w === Clay.kw(it.w)) {
+    const { start, end } = complete;
+    hideComplete();
+    expandSnippet(doc.snip, start, end);
+    return;
+  }
   let text = it.w;
   if (it.kind === 'func') text += '(';
-  else if (['stmt', 'shape', 'block', 'prop', 'def', 'mat', 'color', 'word', 'name'].includes(it.kind)) text += ' ';
+  else if (['stmt', 'shape', 'block', 'prop', 'def', 'mat', 'color', 'word', 'name', 'part', 'value'].includes(it.kind)) text += ' ';
   const { start, end } = complete;
   hideComplete();
   codeEl.focus({ preventScroll: true });
@@ -2603,6 +3217,138 @@ completeEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (row) acceptComplete(Number(row.dataset.i));
 });
+
+// --- Snippets: Tab jumps from gap to gap -----------------------------------------
+
+let snippet = null; // { stops: [[start, end]], index, final, len }
+
+function docLine(word) {
+  const k = Clay.kw(word);
+  if (DOCS[k]) return `${DOCS[k].sig} – ${DOCS[k].doc}`;
+  if (FUNC_DOCS[word.toLowerCase()]) return FUNC_DOCS[word.toLowerCase()];
+  const part = Clay.LIBRARY[word.toLowerCase()];
+  if (part) return `${partUseLine(word.toLowerCase(), partParams(part.src))} – ${part.doc}`;
+  if (userLibrary[word]) return partUseLine(word, partParams(userLibrary[word])) + ' – your part';
+  return '';
+}
+
+function expandSnippet(tpl, start, end) {
+  const v = codeEl.value;
+  const lineStart = v.lastIndexOf('\n', start - 1) + 1;
+  const indent = /^\s*/.exec(v.slice(lineStart))[0];
+  let out = '';
+  const stops = [];
+  let final = null;
+  const re = /\$\{(\d+):([^}]*)\}|\$0/g;
+  let last = 0;
+  let m;
+  const text = tpl.replace(/\n/g, '\n' + indent);
+  while ((m = re.exec(text))) {
+    out += text.slice(last, m.index);
+    if (m[0] === '$0') final = out.length;
+    else { stops.push({ n: Number(m[1]), s: out.length, e: out.length + m[2].length }); out += m[2]; }
+    last = re.lastIndex;
+  }
+  out += text.slice(last);
+  stops.sort((a, b) => a.n - b.n);
+  codeEl.focus({ preventScroll: true });
+  codeEl.setSelectionRange(start, end);
+  insertText(out);
+  hideComplete();
+  snippet = {
+    stops: stops.map((st) => [start + st.s, start + st.e]),
+    final: start + (final ?? out.length),
+    index: 0,
+    len: codeEl.value.length,
+  };
+  if (snippet.stops.length) codeEl.setSelectionRange(...snippet.stops[0]);
+  else { codeEl.setSelectionRange(snippet.final, snippet.final); snippet = null; }
+}
+
+function snippetNext(back) {
+  const sn = snippet;
+  sn.index += back ? -1 : 1;
+  if (sn.index < 0) sn.index = 0;
+  if (sn.index >= sn.stops.length) {
+    codeEl.setSelectionRange(sn.final, sn.final);
+    snippet = null;
+    return;
+  }
+  codeEl.setSelectionRange(...sn.stops[sn.index]);
+}
+
+codeEl.addEventListener('keydown', (e) => {
+  if (!snippet || complete) return;
+  if (e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); snippetNext(e.shiftKey); }
+  else if (e.key === 'Escape') snippet = null;
+}, true);
+// Typing in a gap makes it longer or shorter: move the following gaps along
+codeEl.addEventListener('input', () => {
+  if (!snippet) return;
+  const sn = snippet;
+  const delta = codeEl.value.length - sn.len;
+  sn.len = codeEl.value.length;
+  const cur = sn.stops[sn.index];
+  const caret = codeEl.selectionStart;
+  if (caret < cur[0] || caret > cur[1] + delta) { snippet = null; return; }
+  cur[1] += delta;
+  for (let i = sn.index + 1; i < sn.stops.length; i++) { sn.stops[i][0] += delta; sn.stops[i][1] += delta; }
+  if (sn.final >= cur[0]) sn.final += delta;
+});
+codeEl.addEventListener('pointerdown', () => { snippet = null; });
+
+// --- Hover help: rest the mouse on a word ---------------------------------------
+
+const hoverEl = document.createElement('div');
+hoverEl.className = 'hoverdoc';
+hoverEl.hidden = true;
+$('code-area').appendChild(hoverEl);
+let hoverTimer = 0;
+let hoverWord = '';
+
+function wordAtPoint(x, y) {
+  const r = codeEl.getBoundingClientRect();
+  const cs = getComputedStyle(codeEl);
+  const lh = parseFloat(cs.lineHeight) || 21;
+  const ctx = caretXY.ctx || (caretXY.ctx = document.createElement('canvas').getContext('2d'));
+  ctx.font = `${cs.fontSize} ${cs.fontFamily}`;
+  const cw = ctx.measureText('M').width;
+  const row = Math.floor((y - r.top - parseFloat(cs.paddingTop) + codeEl.scrollTop) / lh);
+  const col = Math.floor((x - r.left - parseFloat(cs.paddingLeft) + codeEl.scrollLeft) / cw);
+  const line = codeEl.value.split('\n')[row];
+  if (line == null || col < 0 || col >= line.length) return null;
+  const ci = Clay.commentIndex(line);
+  if (ci >= 0 && col >= ci) return null;
+  const re = /[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*/g;
+  let m;
+  while ((m = re.exec(line))) {
+    if (col >= m.index && col < m.index + m[0].length) {
+      const before = line.slice(0, m.index);
+      if (before.split('"').length % 2 === 0) return null; // inside a text
+      return { word: m[0], x: r.left + parseFloat(cs.paddingLeft) + m.index * cw - codeEl.scrollLeft, y: r.top + parseFloat(cs.paddingTop) + (row + 1) * lh - codeEl.scrollTop };
+    }
+  }
+  return null;
+}
+
+codeEl.addEventListener('mousemove', (e) => {
+  clearTimeout(hoverTimer);
+  const hit = wordAtPoint(e.clientX, e.clientY);
+  if (!hit || hit.word !== hoverWord) hoverEl.hidden = true;
+  if (!hit) { hoverWord = ''; return; }
+  hoverTimer = setTimeout(() => {
+    const text = docLine(hit.word);
+    if (!text || complete) return;
+    hoverWord = hit.word;
+    const [sig, ...rest] = text.split(' – ');
+    hoverEl.innerHTML = `<code>${escapeHtml(sig)}</code>${rest.length ? `<div>${escapeHtml(rest.join(' – '))}</div>` : ''}`;
+    const area = $('code-area').getBoundingClientRect();
+    hoverEl.hidden = false;
+    hoverEl.style.left = Math.max(4, Math.min(hit.x - area.left, area.width - hoverEl.offsetWidth - 6)) + 'px';
+    hoverEl.style.top = (hit.y - area.top + 2) + 'px';
+  }, 450);
+});
+for (const ev of ['mouseleave', 'keydown', 'scroll', 'pointerdown']) codeEl.addEventListener(ev, () => { clearTimeout(hoverTimer); hoverEl.hidden = true; hoverWord = ''; });
 
 // ============================================================================
 // AI assistant: paste an Anthropic API key, then let Claude write the code
@@ -2670,22 +3416,66 @@ function aiSetBusy(v) {
   aiSend.classList.toggle('stop', v);
 }
 
-async function aiAsk(text) {
+// All code blocks of an answer, with the title written before each (for variants)
+function clayBlocks(text) {
+  const out = [];
+  const re = /```[ \t]*(?:clay)?[^\n]*\n([\s\S]*?)```/gi;
+  let m;
+  let last = 0;
+  while ((m = re.exec(text))) {
+    const before = text.slice(last, m.index).trim().split('\n').pop() || '';
+    const t = /variant\s*\d*\s*[:.)-]?\s*(.*)/i.exec(before.replace(/^#+\s*/, '').replace(/\*\*/g, ''));
+    out.push({ title: (t && t[1].trim()) || before.replace(/^#+\s*/, '').slice(0, 40) || `Variant ${out.length + 1}`, code: m[1].replace(/\s+$/, '') + '\n' });
+    last = re.lastIndex;
+  }
+  return out;
+}
+
+let aiLiveTimer = 0;
+let aiLiveShown = false;
+function aiLivePreview() {
+  aiLiveTimer = 0;
+  const m = /```[ \t]*(?:clay)?[^\n]*\n([\s\S]*)$/i.exec(aiStreamText);
+  if (!m || aiStreamText.slice(m.index + 3).includes('```')) return;
+  // Drop the half-written last line and close open blocks, then show it
+  const partial = m[1].slice(0, m[1].lastIndexOf('\n') + 1);
+  if (partial.trim() && rebuild(Clay.autoClose(partial))) {
+    aiLiveShown = true;
+    viewport.classList.add('live');
+  }
+}
+
+const AI_CHECK_KEY = 'claystudio.aiCheck';
+
+async function aiAsk(text, opts = {}) {
   if (aiBusy || !text.trim()) return;
-  aiMsg('user', text);
+  aiMsg('user', opts.label || text);
   aiHistory.push({ role: 'user', content: text });
   aiSetBusy(true);
   aiStreamText = '';
+  aiLiveShown = false;
   aiBubble = aiMsg('bot typing', '');
   const r = await desktop.aiAsk({
     history: aiHistory,
     code: codeEl.value,
     error: lastError ? (lastError.line ? `Line ${lastError.line}: ` : '') + lastError.message : null,
+    images: opts.images || null,
+    variants: opts.variants || 0,
   });
+  clearTimeout(aiLiveTimer);
+  viewport.classList.remove('live');
   const bubble = aiBubble;
   aiBubble = null;
   aiSetBusy(false);
   bubble.classList.remove('typing');
+  // The live preview is replaced by the real result (or the old model if nothing is inserted)
+  if (aiLiveShown) rebuild();
+  if (r.ok && opts.variants) {
+    aiHistory.push({ role: 'assistant', content: r.text });
+    bubble.textContent = chatText(r.text).replace(/^#+\s*variant.*$/gim, '').replace(/\n{2,}/g, '\n').trim() || 'Here are some variants:';
+    showVariants(bubble, clayBlocks(r.text));
+    return;
+  }
   if (!r.ok) {
     aiHistory.pop();
     if (r.stopped) { bubble.textContent = chatText(aiStreamText) || '(stopped)'; return; }
@@ -2717,8 +3507,26 @@ async function aiAsk(text) {
       fix.textContent = '✦ Fix the error';
       fix.onclick = () => { fix.disabled = true; aiAsk('Please fix the error.'); };
       row.appendChild(fix);
+    } else {
+      const check = document.createElement('button');
+      check.className = 'btn small';
+      check.textContent = '👁 Check & improve';
+      check.title = 'The AI looks at pictures of the model and improves it';
+      check.onclick = () => { check.disabled = true; aiSelfCheck(); };
+      row.appendChild(check);
+      const vars = document.createElement('button');
+      vars.className = 'btn small';
+      vars.textContent = '⧉ 3 variants';
+      vars.title = 'Get 3 different versions to choose from';
+      vars.onclick = () => { vars.disabled = true; aiVariants(); };
+      row.appendChild(vars);
     }
     bubble.appendChild(row);
+    if (!opts.isCheck && !lastError && $('ai-check').checked) {
+      aiLog.scrollTop = aiLog.scrollHeight;
+      await aiSelfCheck();
+      return;
+    }
   } else if (r.truncated) {
     const note = document.createElement('div');
     note.className = 'code-note';
@@ -2728,16 +3536,57 @@ async function aiAsk(text) {
   aiLog.scrollTop = aiLog.scrollHeight;
 }
 
+// The AI looks at screenshots of its own model and improves it
+async function aiSelfCheck() {
+  if (aiBusy) return;
+  const shots = await screenshots({ views: ['iso', 'front'], size: 768 });
+  await aiAsk('These pictures show how the model looks now (angled view and front view). Compare it with what I asked for: '
+    + 'proportions, parts floating in the air or sticking through each other, missing details, colors. '
+    + 'Then send the improved COMPLETE code. If it already looks right, just say so and send no code.',
+  { images: shots.map((x) => x.data), label: '👁 Check the model with pictures and improve it', isCheck: true });
+}
+
+async function aiVariants() {
+  await aiAsk('Make 3 clearly different variants of this model (style, shape or colors).', { variants: 3, label: '⧉ Make 3 variants' });
+}
+
+async function showVariants(bubble, blocks) {
+  if (!blocks.length) return;
+  const grid = document.createElement('div');
+  grid.className = 'ai-variants';
+  bubble.appendChild(grid);
+  for (const b of blocks) {
+    const card = document.createElement('button');
+    card.className = 'ai-variant';
+    card.title = 'Use this variant';
+    const img = await thumbnailOf(b.code, 240);
+    card.innerHTML = (img ? `<img src="data:image/png;base64,${img}" alt="">` : '<div class="ai-noimg">⚠ error</div>') + `<span>${escapeHtml(b.title)}</span>`;
+    card.onclick = () => {
+      grid.querySelectorAll('.ai-variant').forEach((c) => c.classList.remove('on'));
+      card.classList.add('on');
+      applyEdit(0, codeEl.value.length, b.code);
+      fitView();
+    };
+    grid.appendChild(card);
+  }
+  aiLog.scrollTop = aiLog.scrollHeight;
+}
+
 if (!desktop) {
   aiEl.hidden = true;
 } else {
   if (localStorage.getItem(AI_OPEN_KEY) === '0') aiEl.classList.add('closed');
   aiRefreshKey(false);
+  $('ai-check').checked = localStorage.getItem(AI_CHECK_KEY) === '1';
+  $('ai-check').addEventListener('change', () => localStorage.setItem(AI_CHECK_KEY, $('ai-check').checked ? '1' : '0'));
   desktop.onAiChunk((t) => {
     if (!aiBubble) return;
     aiStreamText += t;
     aiBubble.textContent = chatText(aiStreamText);
-    if (/```/.test(aiStreamText)) aiBubble.textContent += (aiBubble.textContent ? '\n' : '') + '✎ writing code …';
+    if (/```/.test(aiStreamText)) {
+      aiBubble.textContent += (aiBubble.textContent ? '\n' : '') + '✎ writing code … (live in the 3D view)';
+      if (!aiLiveTimer) aiLiveTimer = setTimeout(aiLivePreview, 350);
+    }
     aiLog.scrollTop = aiLog.scrollHeight;
   });
   $('ai-head').addEventListener('click', (e) => {
@@ -2791,14 +3640,17 @@ if (!desktop) {
 // ============================================================================
 
 (async () => {
-  $('title').value = localStorage.getItem(TITLE_KEY) || 'My Model';
+  loadScenes();
+  $('title').value = activeScene.title;
+  currentPath = activeScene.path;
   updateToggle();
   updateSnap();
   resize();
+  setCode(activeScene.code);
+  setDirty(activeScene.dirty);
+  renderTabs();
   const initial = desktop ? await desktop.initialFile() : null;
   if (initial) loadFile(initial.name, initial.text, initial.path);
-  else setCode(localStorage.getItem(STORAGE_KEY) ?? CLAY_EXAMPLES['Start']);
-  setDirty(false);
   if (desktop) {
     desktop.onMcpRequest(mcpCall);
     desktop.appReady();

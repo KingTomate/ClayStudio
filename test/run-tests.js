@@ -249,5 +249,71 @@ check('wrong property', () => expectError('sphere width 2', 1, "doesn't work her
 check('error in define shows line in define', () => expectError('define a\n  cube size 0\nend\na', 2, 'greater than 0'));
 check('endless recursion', () => expectError('define a\n  a\nend\na', 2, 'too many times'));
 
+console.log('Big scenes (1.0.4):');
+const findKind = (nodes, type) => nodes.flatMap((x) => (x.type === type ? [x] : []).concat(x.children ? findKind(x.children, type) : []));
+check('every ready-made part runs', () => {
+  for (const name of Object.keys(Clay.LIBRARY)) {
+    const r = Clay.run('use ' + name);
+    assert(r.shapes > 0, name + ' has no shapes');
+  }
+});
+check('use with values by name', () => {
+  const a = Clay.run('use wheel spokes 4').shapes;
+  const b = Clay.run('use wheel spokes 10').shapes;
+  assert(b > a, a + ' vs ' + b);
+});
+check('use: unknown part', () => expectError('use wheeel', 1, 'wheel'));
+check('use with own define and German', () => {
+  const r = Clay.run('define box2 w=1\n  box width w\nend\nnimm box2 w 3');
+  assert(r.shapes === 1 && r.nodes[0].children[0].dims.width === 3, JSON.stringify(r.nodes[0]));
+});
+check('scatter on a surface', () => {
+  const r = Clay.run('plane size 10 name "g"\nscatter 25 on "g" top\n  cube size 0.2\nend');
+  assert(r.shapes === 26, r.shapes);
+  const ys = findKind(r.nodes, 'shape').filter((x) => x.shape === 'cube').length;
+  assert(ys === 25, ys);
+});
+check('scatter area is the same every run', () => {
+  const src = 'scatter 5 area 4 4 seed 3\n  sphere radius 0.1\nend';
+  assert(JSON.stringify(Clay.run(src).nodes) === JSON.stringify(Clay.run(src).nodes), 'random');
+});
+check('along a curve', () => {
+  const r = Clay.run('let p = [vec(0, 0, 0), vec(5, 0, 0)]\nalong p 6 as i\n  cube size 0.1\nend');
+  assert(r.shapes === 6, r.shapes);
+});
+check('curve gives evenly spaced points', () => {
+  const r = Clay.run('let p = [vec(0, 0, 0), vec(2, 0, 0), vec(4, 0, 0)]\nlet c = curve(p, 5)\ncube size 0.1 at (c[2][0]) 0 0');
+  assert(Math.abs(r.nodes[0].position[0] - 2) < 0.01, r.nodes[0].position);
+});
+check('pipe through curve points', () => {
+  const r = Clay.run('let p = [vec(0, 0, 0), vec(1, 1, 0), vec(2, 0, 1)]\npipe radius 0.1\n  point curve(p, 20)\nend');
+  assert(r.nodes[0].points.length === 20, r.nodes[0].points.length);
+});
+check('param with slider and override', () => {
+  const r = Clay.run('param h 2 from 1 to 5\ncube size h');
+  assert(r.params.length === 1 && r.params[0].min === 1 && r.params[0].max === 5, JSON.stringify(r.params));
+  assert(Clay.run('param h 2 from 1 to 5\ncube size h', { params: { h: 4 } }).nodes[0].dims.width === 4, 'override');
+});
+check('bevel, shell and subdivide blocks', () => {
+  assert(Clay.run('bevel 0.1\n  cube\nend').nodes[0].type === 'smooth', 'bevel');
+  assert(Clay.run('shell 0.1\n  sphere\nend').nodes[0].shell === 0.1, 'shell');
+  assert(Clay.run('subdivide 2\n  cube\nend').nodes[0].type === 'subdivide', 'subdivide');
+});
+check('bevel rounds the corner', () => {
+  const n = Clay.run('bevel 0.2\n  cube size 2\nend').nodes[0];
+  assert(Clay.geom.smoothField(n, [1, 1, 1]) > 0.02, 'corner still sharp');
+  assert(Math.abs(Clay.geom.smoothField(n, [1, 0, 0])) < 0.05, 'face moved');
+});
+check('shell is hollow', () => {
+  const n = Clay.run('shell 0.1\n  sphere radius 1\nend').nodes[0];
+  assert(Clay.geom.smoothField(n, [0, 0, 0]) > 0, 'center is solid');
+  assert(Clay.geom.smoothField(n, [0.95, 0, 0]) < 0, 'wall missing');
+});
+check('subdivide level too high', () => expectError('subdivide 9\n  cube\nend', 1));
+check('autoClose adds missing ends', () => {
+  const out = Clay.autoClose('group\n  repeat 3\n    cube');
+  assert(Clay.run(out).shapes === 3, out);
+});
+
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');
 process.exit(failed ? 1 : 0);

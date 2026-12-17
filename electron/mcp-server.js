@@ -110,6 +110,7 @@ async function call(method, params = {}) {
 // ---------------------------------------------------------------------------
 
 const VIEW_NAMES = ['iso', 'front', 'back', 'left', 'right', 'top', 'current'];
+const SCENE_PROP = { type: 'string', description: 'Optional: name of the scene (tab) to work in. The user sees it open. Default: the scene that is open now.' };
 
 const TOOLS = [
   {
@@ -121,10 +122,10 @@ const TOOLS = [
   {
     name: 'get_code',
     description: 'Returns the Clay code currently open in ClayStudio, the model title, and whether it runs without errors (with line number and message if not).',
-    inputSchema: { type: 'object', properties: {} },
-    run: async () => {
-      const r = await call('get_code');
-      return text(`${statusText(r)}\n\nTitel: ${r.title}\n\n\`\`\`clay\n${r.code}\n\`\`\``);
+    inputSchema: { type: 'object', properties: { scene: SCENE_PROP } },
+    run: async (a) => {
+      const r = await call('get_code', { scene: a.scene });
+      return text(`${statusText(r)}\n\nScene: ${r.scene}\nTitle: ${r.title}\n\n\`\`\`clay\n${r.code}\n\`\`\``);
     },
   },
   {
@@ -136,10 +137,11 @@ const TOOLS = [
         code: { type: 'string', description: 'The complete Clay program.' },
         title: { type: 'string', description: 'Optional new model title (used as file name when saving/exporting).' },
         screenshot: { type: 'boolean', description: 'Also return an image of the model (iso view). Default false.' },
+        scene: { type: 'string', description: 'Optional: scene (tab) to write into. A new tab with this name is made if it does not exist. Default: the open scene.' },
       },
       required: ['code'],
     },
-    run: async (a) => withShot(await call('set_code', { code: a.code, title: a.title }), a.screenshot),
+    run: async (a) => withShot(await call('set_code', { code: a.code, title: a.title, scene: a.scene }), a.screenshot),
   },
   {
     name: 'edit_code',
@@ -150,10 +152,11 @@ const TOOLS = [
         old_text: { type: 'string', description: 'Exact text to replace, unique in the code.' },
         new_text: { type: 'string', description: 'Replacement text.' },
         screenshot: { type: 'boolean', description: 'Also return an image of the model. Default false.' },
+        scene: SCENE_PROP,
       },
       required: ['old_text', 'new_text'],
     },
-    run: async (a) => withShot(await call('edit_code', { old_text: a.old_text, new_text: a.new_text }), a.screenshot),
+    run: async (a) => withShot(await call('edit_code', { old_text: a.old_text, new_text: a.new_text, scene: a.scene }), a.screenshot),
   },
   {
     name: 'screenshot',
@@ -168,11 +171,12 @@ const TOOLS = [
         center: { type: 'array', items: { type: 'number' }, description: 'Zoom in on this world point [x, y, z] (instead of focus).' },
         radius: { type: 'number', description: 'With center: how much space around the point to show. Default 1.' },
         margin: { type: 'number', description: 'Extra space around focus/center, in model units.' },
+        scene: SCENE_PROP,
       },
     },
     run: async (a) => {
       const r = await call('screenshot', {
-        views: a.views, size: a.size, focus: a.focus, isolate: a.isolate, center: a.center, radius: a.radius, margin: a.margin,
+        views: a.views, size: a.size, focus: a.focus, isolate: a.isolate, center: a.center, radius: a.radius, margin: a.margin, scene: a.scene,
       });
       const content = [{ type: 'text', text: statusText(r) }];
       for (const img of r.images) {
@@ -185,10 +189,35 @@ const TOOLS = [
   {
     name: 'get_scene',
     description: 'Lists the objects of the built model as a tree: code line, kind, position/rotation/scale from the code, color/material and world-space bounding box (worldMin/worldMax). Useful to check sizes, overlaps and placement.',
+    inputSchema: { type: 'object', properties: { scene: SCENE_PROP } },
+    run: async (a) => {
+      const r = await call('scene', { scene: a.scene });
+      return text(`${statusText(r)}\n\n${JSON.stringify(r.items, null, 1)}`);
+    },
+  },
+  {
+    name: 'list_scenes',
+    description: 'Lists the scenes (tabs) open in ClayStudio. Each scene is its own model with its own code. Tools that take "scene" work in that tab.',
     inputSchema: { type: 'object', properties: {} },
     run: async () => {
-      const r = await call('scene');
-      return text(`${statusText(r)}\n\n${JSON.stringify(r.items, null, 1)}`);
+      const r = await call('scenes');
+      return text(r.scenes.map((sc) => `- ${sc.name}${sc.open ? ' (open)' : ''}: ${sc.lines} lines${sc.unsaved ? ', not saved to a file' : ''}`).join('\n'));
+    },
+  },
+  {
+    name: 'open_scene',
+    description: 'Opens the scene (tab) with this name so the user sees it, or makes a new empty one. Use a new scene to build something new without overwriting the user\'s current model.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Name of the scene.' },
+        create: { type: 'boolean', description: 'Make it if it does not exist. Default true.' },
+      },
+      required: ['name'],
+    },
+    run: async (a) => {
+      const r = await call('open_scene', { name: a.name, create: a.create });
+      return text(`${r.created ? 'Made the new scene' : 'Opened the scene'} "${r.scene}". ${statusText(r)}\n\n\`\`\`clay\n${r.code}\n\`\`\``);
     },
   },
   {
@@ -208,11 +237,12 @@ const TOOLS = [
       properties: {
         format: { type: 'string', enum: ['stl', 'obj', 'glb', 'png'] },
         path: { type: 'string', description: 'Optional absolute file path or folder.' },
+        scene: SCENE_PROP,
       },
       required: ['format'],
     },
     run: async (a) => {
-      const r = await call('export', { format: a.format, path: a.path });
+      const r = await call('export', { format: a.format, path: a.path, scene: a.scene });
       return text(`Saved: ${r.path}`);
     },
   },
@@ -244,6 +274,10 @@ const INSTRUCTIONS = [
   'The Y axis points up; the ground is at y = 0. Prefer define/group/array/repeat to keep code short. Write comments in the user\'s language.',
   'For figures and organic shapes: blend parts with smooth, build limbs inside joint blocks and set poses with pose, place details with on "part" (+ aim out),',
   'use loft for clothing and pipe profile for straps. Give important parts a name and check details with screenshot focus.',
+  'For big scenes: use ready-made parts (use wheel / window / door / tree / pine / chair / table / stairs / gear / screw / head / fence / lamp / rock),',
+  'scatter copies on a surface, place copies along a curve with along, round edges with bevel, hollow with shell, smooth with subdivide, and add param sliders for sizes.',
+  'ClayStudio can have several scenes (tabs): to build something new without overwriting the user\'s model, call open_scene with a new name first.',
+  'The user watches you work live: changed lines light up and the model grows line by line.',
 ].join(' ');
 
 // ---------------------------------------------------------------------------

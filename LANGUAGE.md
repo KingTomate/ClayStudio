@@ -592,7 +592,99 @@ Claude's `screenshot` tool can zoom in on named parts (`focus: "head"`, also a l
 - **Textures and printed pictures** (decals): patterns and logos still have to be built from shapes (e.g. `text` or `extrude` with a small `depth`, placed with `on`).
 - **Real cloth simulation**: hanging fabric has to be shaped by hand with `loft` and `section`.
 
-## 14. German keywords
+## 14. Big scenes fast
+
+### `use` – ready-made parts
+
+Write `use` and a part name, and the part appears. Change its values by name after it; `at`, `rotate`, `scale`, `color` and `material` work like on a group.
+
+```
+use wheel radius 0.5 spokes 8 at 1 0.5 1.5
+use window width 1 height 1.2 at 0 1.5 2
+use door at 2 0 2
+use tree height 3 at -3 0 0
+use pine height 4 layers 5 at -5 0 2
+use chair at 0 0 -1
+use table width 1.6 at 0 0 0
+use stairs steps 10 width 1.2 at 4 0 0
+use gear radius 1 teeth 20 at 0 0.2 4 color silver material metal
+use screw length 1 at 3 0 4
+use head size 1 skin "tan" at 0 2 0
+use fence length 6 posts 8 at 0 0 5
+use lamp height 3 at 5 0 5
+use rock size 1.5 variant 3 at -4 0 -4
+```
+
+All parts and their values are listed under **⚙ Parts** in the app. Your own `define` works with `use` too (values by name). In the app, put the cursor inside a `define` and click **⚙ Parts → Save as my part**: it can then be used in every model.
+
+### `scatter` – many copies on a surface
+
+`scatter N on "name" … end` puts N copies of the lines inside at random places on the surface of a named part. Each copy is turned to stand on the surface and spun randomly.
+
+```
+plane size 20 name "ground" color darkolivegreen
+scatter 300 on "ground" top upright
+  use pine height (2 + random() * 2)
+end
+```
+
+- `area 10 10` instead of `on "name"`: random places on a flat area (x z) around the block's position.
+- `top` – only on surfaces that face up (terrain, tables).
+- `upright` – keep the copies standing straight instead of tilting with the surface.
+- `seed 5` – other random places. `as i` – counter of the copy.
+- `color`, `material`, `name` work like on a group.
+
+### Curves: `spline`, `curve` and `along`
+
+A curve is a list of points: `let path = [vec(0, 0, 0), vec(2, 1, 0), vec(4, 0, 2)]`. Clay draws a smooth curve through all of them.
+
+- `curve(path, 40)` – 40 evenly spaced points on the curve. In `pipe`, `lathe` and `extrude`, `point curve(path, 40)` adds them all at once.
+- `spline(path, t)` – one point on the curve, `t` from 0 (start) to 1 (end). `spline_dir(path, t)` – the direction there.
+- `along path 12 … end` – 12 copies evenly along the curve. `follow` turns each copy's up axis along the curve, `closed` makes a loop, `as i` counts.
+
+```
+let path = [vec(-4, 0.5, 0), vec(0, 2, -2), vec(4, 0.5, 0)]
+pipe radius 0.08 color orange
+  point curve(path, 50)
+end
+along path 15 follow
+  sphere radius 0.15 color gold
+end
+```
+
+### `param` – sliders
+
+`param name value from min to max` makes a variable with a slider in the 3D view. Drag the slider to try values live; when you let go, the value is written into the code. `step 0.5` sets the step size.
+
+```
+param height 3 from 1 to 8
+param floors 4 from 1 to 12
+repeat floors as i
+  box width 4 height (height / floors - 0.1) depth 4 at 0 (i * height / floors + height / floors / 2) 0
+end
+```
+
+### `bevel`, `shell` and `subdivide`
+
+- `bevel 0.05 … end` – rounds every edge of the shapes inside, also edges made with `subtract`.
+- `shell 0.05 … end` – makes the shapes inside hollow with this wall thickness. Cut it open with `subtract`:
+  ```
+  subtract
+    shell 0.08
+      sphere radius 1
+    end
+    cube size 2 at 0 1 0
+  end
+  ```
+- `subdivide 2 … end` – smooths the shapes like Blender's Subdivision Surface (1 to 4). A cube becomes a soft blob; boxes become rounded body shapes.
+
+`bevel` and `shell` take `detail 120` for a finer mesh (like `smooth`).
+
+### Speed
+
+Identical shapes (same size, color and material) are drawn as **instances**: 10,000 copies still move smoothly. Write big scenes with `scatter`, `array`, `repeat` and `use`; Clay allows 20,000 shapes.
+
+## 15. German keywords
 
 Clay also understands German. Both can be mixed freely.
 
@@ -613,15 +705,17 @@ Clay also understands German. Both can be mixed freely.
 | `joint pose smooth` | `gelenk pose weich` |
 | `bend twist taper section rect` | `biege verdrehe verjüngen querschnitt rechteck` |
 | `on offset aim align` | `auf abstand ziel ausrichtung` |
+| `scatter along bevel shell subdivide` | `verteile entlang fase hohl unterteile` |
+| `param use` | `regler nimm` |
 | `and or not` | `und oder nicht` |
 
-## 15. Limits
+## 16. Limits
 
 - At most 20,000 shapes per model
 - `repeat` at most 100,000 times
 - Variables can't have the same name as a command (`cube`, `repeat`, `ring`, nor German ones like `farbe` or `höhe` …)
 
-## 16. Error messages
+## 17. Error messages
 
 Clay tells you which line is wrong and makes suggestions:
 
@@ -633,7 +727,7 @@ Line 1: The "repeat" in line 1 is missing its "end".
 
 While there is an error in the code, ClayStudio keeps showing the last working model.
 
-## 17. Building with the mouse (like Blender)
+## 18. Building with the mouse (like Blender)
 
 You don't have to type everything. In the 3D view:
 

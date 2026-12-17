@@ -375,7 +375,7 @@ ipcMain.on('mcp-response', (_e, { id, result, error }) => {
 async function handleRpc(method, params) {
   if (method === 'reference') return fs.readFileSync(path.join(ROOT, 'LANGUAGE.md'), 'utf8');
   if (method === 'export') {
-    const r = await askRenderer('export', { format: params.format });
+    const r = await askRenderer('export', { format: params.format, scene: params.scene });
     let target = params.path ? String(params.path) : path.join(app.getPath('documents'), 'ClayStudio');
     const isDir = !path.extname(target) || (fs.existsSync(target) && fs.statSync(target).isDirectory());
     if (isDir) target = path.join(target, `${r.title || 'modell'}.${r.ext}`);

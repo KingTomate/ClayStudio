@@ -140,6 +140,7 @@ function openrouterError(status, body) {
   const msg = (body && body.error && (body.error.message || body.error.code)) || '';
   if (status === 401) return 'The OpenRouter key is not valid. Check it and paste it again.';
   if (status === 402) return 'Your OpenRouter account has no credits left. Add credits at openrouter.ai/settings/credits.';
+  if (/image/i.test(msg)) return 'This model cannot look at pictures. For the self-check choose a model with vision under ⚙ (e.g. anthropic/claude-opus-5.5).';
   if (status === 404 || /not a valid model|no endpoints found/i.test(msg)) return 'OpenRouter does not know this model. Choose another model under ⚙.';
   if (status === 429) return 'Too many requests right now. Wait a moment and try again.';
   return `OpenRouter error ${status || ''}: ${msg || 'unknown error'}`.trim();
@@ -267,8 +268,9 @@ function setupAi() {
 
   ipcMain.on('ai-stop', () => { if (current) current.abort(); });
 
-  // history: [{ role: 'user'|'assistant', content: string }], code: current editor text, error: current error or null
-  ipcMain.handle('ai-ask', async (e, { history, code, error }) => {
+  // history: [{ role: 'user'|'assistant', content: string }], code: current editor text, error: current error or null,
+  // images: PNG screenshots (base64) for the last message, variants: ask for several versions
+  ipcMain.handle('ai-ask', async (e, { history, code, error, images, variants }) => {
     const key = loadKey();
     const provider = providerOf(key);
     if (!provider) return { ok: false, error: 'Paste your API key first.' };
@@ -279,7 +281,14 @@ function setupAi() {
     if (!last || last.role !== 'user') return { ok: false, error: 'Nothing to send.' };
     last.content = `Current code in the editor:\n\`\`\`clay\n${code || ''}\n\`\`\`\n` +
       (error ? `Current error: ${error}\n` : '') +
-      `\nRequest: ${last.content}`;
+      `\nRequest: ${last.content}` +
+      (variants ? `\n\nFor this request only: give ${Number(variants) || 3} clearly different variants instead of one. Before each one write a line "### Variant N: short title", then its COMPLETE code in its own \`\`\`clay block.` : '');
+    const pics = (Array.isArray(images) ? images : []).filter((x) => typeof x === 'string' && x.length < 8e6).slice(0, 4);
+    if (pics.length) {
+      last.content = provider === 'openrouter'
+        ? [{ type: 'text', text: last.content }, ...pics.map((p) => ({ type: 'image_url', image_url: { url: 'data:image/png;base64,' + p } }))]
+        : [...pics.map((p) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: p } })), { type: 'text', text: last.content }];
+    }
 
     const model = currentModel(provider);
     const onText = (t) => { if (!e.sender.isDestroyed()) e.sender.send('ai-chunk', t); };

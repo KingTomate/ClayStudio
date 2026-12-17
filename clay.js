@@ -33,8 +33,8 @@
   // Combining shapes (boolean)
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
   const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'deform', 'loft', 'section',
-    ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
-  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point', 'fn', 'pose', 'ellipse', 'rect'];
+    'scatter', 'along', 'bevel', 'shell', 'subdivide', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
+  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use'];
   const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
   // Property -> [min, max] values
@@ -109,6 +109,9 @@
     gelenk: 'joint', weich: 'smooth', verformen: 'deform', verforme: 'deform', biege: 'bend', biegen: 'bend',
     verdrehe: 'twist', verdrehen: 'twist', verjüngen: 'taper', verjuengen: 'taper', spitz: 'taper',
     querschnitt: 'section', rechteck: 'rect', ausrichtung: 'align', ziel: 'aim', richtung: 'aim',
+    verteile: 'scatter', streue: 'scatter', entlang: 'along', fase: 'bevel', abrunden_kanten: 'bevel', hohl: 'shell',
+    'hülle': 'shell', huelle: 'shell', unterteile: 'subdivide', glätte: 'subdivide', glaette: 'subdivide',
+    regler: 'param', parameter: 'param', nimm: 'use', benutze: 'use',
     auf: 'on', abstand: 'offset', flach: 'profile', zeigt: 'facing', detail: 'detail', deckel: 'caps',
   };
 
@@ -144,6 +147,7 @@
   const isReserved = (name) => ALL_KEYWORDS.has(kw(name));
   const isIdent = (s) => /^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/.test(s);
   const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', 'array', 'joint', 'smooth', 'deform', 'loft', 'section',
+    'scatter', 'along', 'bevel', 'shell', 'subdivide',
     ...DEFORM_WORDS, ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
 
   // ---------------------------------------------------------------------------
@@ -313,11 +317,80 @@
     normalize: (v) => { const w = vec3(v, 'normalize'); const l = Math.hypot(...w); if (!l) throw new ClayError('normalize: the vector has length 0.'); return w.map((x) => x / l); },
     dot: (a, b) => { const x = vec3(a, 'dot'), y = vec3(b, 'dot'); return x.reduce((t, v, i) => t + v * y[i], 0); },
     cross: (a, b) => { const [x1, y1, z1] = vec3(a, 'cross'), [x2, y2, z2] = vec3(b, 'cross'); return [y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2]; },
+    // Smooth curves through a list of points
+    spline: (pts, t) => splineOf(pts).at(num(t)),
+    spline_dir: (pts, t) => splineOf(pts).dir(num(t)),
+    curve: (pts, n = 32) => splineOf(pts).points(Math.round(num(n))),
+    kurve: (pts, n = 32) => splineOf(pts).points(Math.round(num(n))),
     // Surfaces of named parts
     surface: (name, dir) => surfaceQuery(name, dir, false),
     surface_normal: (name, dir) => surfaceQuery(name, dir, true),
     oberfläche: (name, dir) => surfaceQuery(name, dir, false),
   };
+  // Catmull-Rom curve through points, evenly spaced by length (t = 0 … 1)
+  const splineCache = new WeakMap();
+  function splineOf(pts, closed = false) {
+    if (!Array.isArray(pts) || pts.length < 2 || !pts.every((p) => Array.isArray(p))) {
+      throw new ClayError('A curve needs a list of at least 2 points, e.g. [vec(0, 0, 0), vec(1, 2, 0), vec(2, 0, 1)].');
+    }
+    const key = closed ? 'closed' : 'open';
+    let cache = splineCache.get(pts);
+    if (cache && cache[key]) return cache[key];
+    const dim = pts[0].length;
+    const P = pts.map((p) => {
+      if (p.length !== dim) throw new ClayError('All points of a curve need the same number of values.');
+      return p.map(num);
+    });
+    const n = P.length;
+    const get = (i) => (closed ? P[((i % n) + n) % n] : P[Math.max(0, Math.min(n - 1, i))]);
+    const segs = closed ? n : n - 1;
+    const raw = (u) => {
+      const i = Math.max(0, Math.min(Math.floor(u), segs - 1));
+      const t = u - i, t2 = t * t, t3 = t2 * t;
+      const p0 = get(i - 1), p1 = get(i), p2 = get(i + 1), p3 = get(i + 2);
+      return p1.map((_, k) => 0.5 * (2 * p1[k] + (p2[k] - p0[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2
+        + (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * t3));
+    };
+    const steps = 24 * segs;
+    const us = [0], ls = [0];
+    let prev = raw(0), total = 0;
+    for (let j = 1; j <= steps; j++) {
+      const u = (j / steps) * segs;
+      const q = raw(u);
+      total += Math.hypot(...q.map((v, k) => v - prev[k]));
+      us.push(u); ls.push(total); prev = q;
+    }
+    const uAt = (t) => {
+      const L = Math.max(0, Math.min(1, t)) * total;
+      if (!total) return 0;
+      let lo = 0, hi = ls.length - 1;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ls[mid] < L) lo = mid; else hi = mid; }
+      const f = (L - ls[lo]) / ((ls[hi] - ls[lo]) || 1);
+      return us[lo] + (us[hi] - us[lo]) * f;
+    };
+    const r6 = (v) => Math.round(v * 1e6) / 1e6;
+    const sp = {
+      length: total,
+      at: (t) => raw(uAt(t)).map(r6),
+      dir: (t) => {
+        const u = uAt(t), e = 1e-3;
+        const a = raw(Math.max(0, u - e)), b = raw(Math.min(segs, u + e));
+        const d = b.map((v, k) => v - a[k]);
+        const l = Math.hypot(...d) || 1;
+        return d.map((v) => r6(v / l));
+      },
+      points: (m) => {
+        if (!(m >= 2) || m > 10000) throw new ClayError('curve(points, n): n must be 2 to 10000.');
+        const out = [];
+        for (let j = 0; j < m; j++) out.push(sp.at(closed ? j / m : j / (m - 1)));
+        return out;
+      },
+    };
+    if (!cache) { cache = {}; splineCache.set(pts, cache); }
+    cache[key] = sp;
+    return sp;
+  }
+
   function vec3(v, fname) {
     if (!Array.isArray(v) || v.length !== 3) throw new ClayError(`${fname} needs a vector with 3 numbers, e.g. vec(0, 1, 0).`);
     return v.map(num);
@@ -733,6 +806,42 @@
           continue;
         }
 
+        if (k === 'scatter' || k === 'along') {
+          if (words.length < (k === 'scatter' ? 2 : 3)) {
+            throw new ClayError(k === 'scatter'
+              ? 'This is how scatter works:  scatter 40 on "ground"   ...   end   (or: scatter 40 area 10 10)'
+              : 'This is how along works:  along path 12 as i   ...   end   (path is a list of points)', line);
+          }
+          const blk = parseBlock(['end'], line, words[0]);
+          body.push({ k, words: words.slice(1), body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'bevel' || k === 'shell' || k === 'subdivide') {
+          let w = words.slice(1);
+          let amount = null;
+          if (w.length && !(kw(w[0]) in PROPS)) { amount = w[0]; w = w.slice(1); }
+          const blk = parseBlock(['end'], line, words[0]);
+          body.push({ k: 'modify', op: k, amount, words: w, body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'param') {
+          // param height 2 from 0.5 to 5 step 0.1   (makes a slider)
+          const name = words[1];
+          if (!name || !isIdent(name) || words.length < 3) throw new ClayError('This is how a slider works:  param height 2 from 0.5 to 5', line);
+          if (isReserved(name)) throw new ClayError(`"${name}" is a command word and can't be a slider name.`, line);
+          body.push({ k: 'param', name, words: words.slice(2), line });
+          continue;
+        }
+
+        if (k === 'use') {
+          // use wheel radius 0.5 spokes 8 at 1 0 0
+          if (words.length < 2 || !isIdent(words[1])) throw new ClayError('Which part? For example:  use wheel radius 0.5   (all parts: Help → Parts)', line);
+          body.push({ k: 'use', name: words[1], words: words.slice(2), line });
+          continue;
+        }
+
         if (k === 'group') {
           const blk = parseBlock(['end'], line, 'group');
           body.push({ k: 'group', words: words.slice(1), body: blk.body, line });
@@ -1091,7 +1200,7 @@
         fieldColor = n.color;
         return sdShape(n, q);
       case 'smooth':
-        return sdfChildren(n.children, q, n.k);
+        return smoothField(n, q);
       case 'mirror': {
         let best = sdfChildren(n.children, q, 0), color = fieldColor;
         const axes = [0, 1, 2].filter((i) => n.axes[i]);
@@ -1118,6 +1227,27 @@
       default:
         return sdfChildren(n.children || [], q, 0);
     }
+  }
+
+  // smooth, bevel (rounded edges) and shell (hollow) share one field
+  const BLUR_DIRS = [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1], [-1, 1, -1], [-1, -1, 1], [-1, -1, -1]]
+    .map((v) => v.map((x) => x / Math.sqrt(3)));
+  function smoothField(n, q, band = 0) {
+    const raw = (p) => {
+      let d = sdfChildren(n.children, p, n.k);
+      if (n.shell) d = Math.max(d, -(d + n.shell));
+      return d;
+    };
+    let d = raw(q);
+    const color = fieldColor;
+    if (n.blur > 0 && Math.abs(d) < n.blur * 0.75 + band) {
+      // Averaging the distance around the point rounds all edges by about "blur"
+      let sum = d;
+      for (const o of BLUR_DIRS) sum += raw([q[0] + o[0] * n.blur, q[1] + o[1] * n.blur, q[2] + o[2] * n.blur]);
+      d = sum / (BLUR_DIRS.length + 1);
+    }
+    fieldColor = color;
+    return d;
   }
 
   // --- Named parts and surfaces ------------------------------------------------
@@ -1285,6 +1415,138 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Parts library:  use wheel radius 0.5 spokes 8 at 1 0.5 0
+  // Every part is normal Clay code. Values not given keep their default.
+  // ---------------------------------------------------------------------------
+
+  const LIBRARY = {
+    wheel: { doc: 'Car or bike wheel, standing up, axle along x', src: `
+define wheel radius=0.5 width=0.25 spokes=6
+  group rotate 0 0 90
+    torus radius (radius * 0.8) tube (radius * 0.2) scale 1 (width / (radius * 0.4)) 1 color #222222 material matte
+    torus radius (radius * 0.6) tube (radius * 0.05) scale 1 (width * 0.7 / (radius * 0.1)) 1 color silver material metal
+    cylinder radius (radius * 0.16) height (width * 0.8) color silver material metal
+    array spokes rotate 0 (360 / spokes) 0
+      box width (radius * 0.07) height (width * 0.25) depth (radius * 0.5) at 0 0 (radius * 0.36) color silver material metal
+    end
+  end
+end` },
+    window: { doc: 'Window with frame, cross bars and glass (center at its middle)', src: `
+define window width=1 height=1.2 frame=0.08 depth=0.1
+  box width width height frame depth depth at 0 ((height - frame) / 2) 0
+  box width width height frame depth depth at 0 ((frame - height) / 2) 0
+  box width frame height height depth depth at ((width - frame) / 2) 0 0
+  box width frame height height depth depth at ((frame - width) / 2) 0 0
+  box width (frame * 0.6) height height depth (depth * 0.7)
+  box width width height (frame * 0.6) depth (depth * 0.7)
+  box width (width - frame) height (height - frame) depth (depth * 0.2) color lightblue material glass opacity 0.45
+end` },
+    door: { doc: 'Door with panels and a knob (stands on y = 0)', src: `
+define door width=0.9 height=2 depth=0.08 knob="gold"
+  box width width height height depth depth at 0 (height / 2) 0
+  box width (width * 0.7) height (height * 0.36) depth (depth * 1.25) at 0 (height * 0.73) 0 round 0.01
+  box width (width * 0.7) height (height * 0.36) depth (depth * 1.25) at 0 (height * 0.28) 0 round 0.01
+  sphere radius (width * 0.05) at (width * 0.36) (height * 0.48) (depth / 2 + width * 0.05) color knob material metal
+end` },
+    tree: { doc: 'Leafy tree (stands on y = 0)', src: `
+define tree height=3 leaves=1
+  cylinder radius (height * 0.05) top (height * 0.03) height (height * 0.55) at 0 (height * 0.275) 0 color saddlebrown material matte
+  smooth (height * 0.08) detail 40
+    sphere radius (height * 0.24 * leaves) at 0 (height * 0.66) 0 color forestgreen material matte
+    sphere radius (height * 0.18 * leaves) at (height * 0.16) (height * 0.55) (height * 0.05) color forestgreen
+    sphere radius (height * 0.18 * leaves) at (height * -0.13) (height * 0.57) (height * -0.08) color forestgreen
+    sphere radius (height * 0.15 * leaves) at (height * 0.02) (height * 0.84) (height * 0.03) color forestgreen
+  end
+end` },
+    pine: { doc: 'Pine tree made of cones (stands on y = 0)', src: `
+define pine height=3 layers=4
+  cylinder radius (height * 0.04) height (height * 0.3) at 0 (height * 0.15) 0 color saddlebrown material matte
+  repeat layers as i
+    cone radius (height * 0.3 * (1 - i / (layers + 1))) height (height * 0.35) at 0 (height * (0.3 + i * 0.6 / layers)) 0 color darkgreen material matte
+  end
+end` },
+    chair: { doc: 'Chair (stands on y = 0, back towards -z)', src: `
+define chair height=0.9 width=0.45 legs=0.04
+  let seat = height * 0.5
+  box width width height 0.05 depth width at 0 seat 0
+  box width width height (height - seat) depth 0.05 at 0 ((height + seat) / 2) ((0.05 - width) / 2)
+  mirror x z
+    box width legs height seat depth legs at ((width - legs) / 2) (seat / 2) ((width - legs) / 2)
+  end
+end` },
+    table: { doc: 'Table (stands on y = 0)', src: `
+define table width=1.4 depth=0.8 height=0.75 thick=0.05
+  box width width height thick depth depth at 0 (height - thick / 2) 0 round (thick / 3)
+  mirror x z
+    box width 0.06 height (height - thick) depth 0.06 at (width / 2 - 0.08) ((height - thick) / 2) (depth / 2 - 0.08)
+  end
+end` },
+    stairs: { doc: 'Stairs going up along +z (starts at y = 0)', src: `
+define stairs steps=8 width=1 rise=0.18 run=0.28
+  repeat steps as i
+    box width width height (rise * (i + 1)) depth run at 0 (rise * (i + 1) / 2) (i * run + run / 2)
+  end
+end` },
+    gear: { doc: 'Gear wheel lying flat (axis = y)', src: `
+define gear radius=1 teeth=16 thick=0.3 hole=0.25
+  subtract
+    union
+      cylinder radius (radius * 0.86) height thick segments (teeth * 4)
+      array teeth rotate 0 (360 / teeth) 0
+        box width (radius * 2.6 / teeth) height thick depth (radius * 0.3) at 0 0 (radius * 0.92) round (radius * 0.02)
+      end
+    end
+    cylinder radius hole height (thick * 2)
+  end
+end` },
+    screw: { doc: 'Screw with head and thread (stands on y = 0)', src: `
+define screw length=1 radius=0.06
+  cylinder radius (radius * 2) top (radius * 1.6) height (radius * 0.9) at 0 (length + radius * 0.45) 0 material metal
+  cylinder radius radius height length at 0 (length / 2) 0 material metal
+  repeat floor(length / (radius * 0.7)) as i
+    torus radius radius tube (radius * 0.2) at 0 (i * radius * 0.7 + radius * 0.4) 0 rotate 6 0 0 material metal
+  end
+  cone radius radius height (radius * 1.5) at 0 (radius * -0.7) 0 rotate 180 0 0 material metal
+end` },
+    head: { doc: 'Cartoon head with nose, ears and eyes (center in its middle)', src: `
+define head size=1 skin="peachpuff" eyes="#222222"
+  smooth (size * 0.08) detail 64
+    sphere radius (size * 0.5) scale 0.9 1 0.95 color skin
+    sphere radius (size * 0.11) at 0 (size * -0.02) (size * 0.46) color skin
+    sphere radius (size * 0.11) at (size * 0.45) 0 0 scale 0.5 1 0.8 color skin
+    sphere radius (size * 0.11) at (size * -0.45) 0 0 scale 0.5 1 0.8 color skin
+  end
+  mirror x
+    sphere radius (size * 0.07) at (size * 0.16) (size * 0.1) (size * 0.42) color eyes material shiny
+  end
+  box width (size * 0.2) height (size * 0.03) depth (size * 0.03) at 0 (size * -0.2) (size * 0.44) color #aa3333
+end` },
+    fence: { doc: 'Fence along x (stands on y = 0)', src: `
+define fence length=4 height=1 posts=6
+  repeat posts as i
+    box width 0.08 height height depth 0.08 at (i * length / (posts - 1) - length / 2) (height / 2) 0 color saddlebrown material matte
+  end
+  box width length height 0.08 depth 0.04 at 0 (height * 0.75) 0 color saddlebrown material matte
+  box width length height 0.08 depth 0.04 at 0 (height * 0.35) 0 color saddlebrown material matte
+end` },
+    lamp: { doc: 'Street lamp with a glowing light (stands on y = 0)', src: `
+define lamp height=3 light="lightyellow"
+  cylinder radius 0.12 height 0.2 at 0 0.1 0 color #333333 material metal
+  cylinder radius 0.04 height height at 0 (height / 2) 0 color #333333 material metal
+  sphere radius 0.15 at 0 (height + 0.1) 0 color light material glow
+  cone radius 0.22 height 0.15 at 0 (height + 0.25) 0 color #333333 material metal
+end` },
+    rock: { doc: 'Lumpy rock (lies on y = 0)', src: `
+define rock size=1 bumps=6 variant=1
+  smooth (size * 0.25) detail 40
+    repeat bumps as i
+      sphere radius (size * (0.25 + noise(i, variant) * 0.25)) at (size * (noise(i, 1, variant) - 0.5) * 0.8) (size * 0.25) (size * (noise(i, 2, variant) - 0.5) * 0.8) color gray material matte
+    end
+  end
+end` },
+  };
+
+  // ---------------------------------------------------------------------------
   // Running
   // ---------------------------------------------------------------------------
 
@@ -1343,9 +1605,89 @@
       transformOf(props));
   }
 
-  function run(src) {
+  // Ready-made parts:  use wheel radius 0.5
+  const libCache = new Map();
+  function libraryDef(name) {
+    const key = String(name).toLowerCase();
+    const own = state.library && Object.keys(state.library).find((k) => k.toLowerCase() === key);
+    const src = own ? state.library[own] : LIBRARY[key] ? LIBRARY[key].src : null;
+    if (!src) return null;
+    if (libCache.has(src)) return libCache.get(src);
+    const env = new Env(null);
+    let def = null;
+    for (const st of parse(src)) {
+      if (st.k === 'define') {
+        const d = { name: st.name, params: st.params, body: st.body, env, lib: true };
+        env.def('@' + st.name.toLowerCase(), d);
+        if (st.name.toLowerCase() === key) def = d;
+      }
+      if (st.k === 'fn') env.def('%' + st.name.toLowerCase(), { name: st.name, params: st.params, expr: st.expr, env });
+    }
+    if (!def) throw new ClayError(`The library part "${name}" has no "define ${name}".`);
+    libCache.set(src, def);
+    return def;
+  }
+  function partNames(env) {
+    const names = new Set(Object.keys(LIBRARY));
+    if (state.library) Object.keys(state.library).forEach((k) => names.add(k));
+    for (let e = env; e; e = e.parent) for (const k of e.vars.keys()) if (k.startsWith('@')) names.add(e.vars.get(k).name);
+    return [...names];
+  }
+
+  // Random points on the surface of a named part (world coordinates)
+  function surfaceSampler(name, rng, topOnly) {
+    const entry = findNamed(name);
+    const { f } = worldField(entry);
+    const c = partCenter(entry);
+    let R = 0;
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
+      const d = unit([x, y, z]);
+      if (!d) continue;
+      let t = 1e4;
+      for (let i = 0; i < 300; i++) {
+        const v = f([c[0] + d[0] * t, c[1] + d[1] * t, c[2] + d[2] * t]);
+        if (v < 1e-4) break;
+        t -= v;
+        if (t <= 0) { t = 0; break; }
+      }
+      R = Math.max(R, t);
+    }
+    R = Math.max(R, 1e-3);
+    // Only points close to the surface count, so every area gets the same share
+    const band = R * 0.04;
+    return () => {
+      for (let tries = 0; tries < 2000; tries++) {
+        const p = [c[0] + (rng() * 2 - 1) * R, c[1] + (rng() * 2 - 1) * R, c[2] + (rng() * 2 - 1) * R];
+        if (Math.abs(f(p)) > band) continue;
+        const hit = projectOnto(entry, p);
+        if (Math.abs(f(hit.point)) > 1e-3 * (1 + R)) continue;
+        if (topOnly && hit.normal[1] < 0.5) continue;
+        return hit;
+      }
+      return null;
+    };
+  }
+
+  // For live views: closes blocks that are still open, so half-written code can run
+  function autoClose(src) {
+    const lines = String(src).replace(/\r/g, '').split('\n');
+    let depth = 0;
+    for (const l of lines) {
+      const t = stripComment(l).trim();
+      if (!t) continue;
+      const w = kw(t.split(/\s+/)[0]);
+      if (w === 'end') depth = Math.max(0, depth - 1);
+      else if (w !== 'else' && opensBlock(l)) depth++;
+    }
+    return lines.join('\n') + '\nend'.repeat(depth);
+  }
+
+  function run(src, opts = {}) {
     const ast = parse(src);
     state.rng = mulberry32(1);
+    state.paramValues = opts.params || null;
+    state.params = new Map();
+    state.library = opts.library || null;
     state.fnDepth = 0;
     state.named = new Map();
     state.poses = new Map();
@@ -1416,6 +1758,24 @@
       const avgScale = (Math.abs(t.scale[0]) + Math.abs(t.scale[2])) / 2;
       const radius = points.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cz), 0) / points.length * avgScale;
       ctx.loft.push(Object.assign({ points, center: Mat.point(m, [cx, 0, cz]), radius }, t));
+    }
+
+    // Runs a custom command (define) or a library part
+    function instance(def, values, words, start, ctx, s) {
+      if (ctx.depth + 1 > LIMITS.depth) throw new ClayError(`"${def.name}" calls itself too many times.`);
+      const env = new Env(def.env);
+      def.params.forEach((prm, idx) => env.def(prm.name, values[idx]));
+      if (ctx.points) {
+        // Inside lathe/extrude/pipe a custom command may produce points
+        if (start < words.length) throw new ClayError(`I don't know what to do with "${words[start]}" here.`);
+        execBlock(def.body, Object.assign({}, ctx, { env, depth: ctx.depth + 1 }));
+        return;
+      }
+      const props = readProps(words, start, ctx.env, GROUP_PROPS);
+      const node = Object.assign({ type: 'group', children: [], line: s.line, name: def.name }, transformOf(props));
+      place(node, props);
+      execBlock(def.body, { env, style: styleOf(ctx.style, props), out: node.children, depth: ctx.depth + 1, mat: frameOf(ctx, node) });
+      push(ctx, node);
     }
 
     function execStmt(s, ctx) {
@@ -1531,6 +1891,17 @@
         case 'point': {
           if (!ctx.points) throw new ClayError('"point" only works inside lathe, extrude or pipe.');
           const vals = [];
+          if (s.words.length === 1) {
+            // point curve(path, 40)  adds all points of a list
+            const many = evalExpr(s.words[0], ctx.env);
+            if (Array.isArray(many) && many.length && many.every(Array.isArray)) {
+              for (const p of many) {
+                if (p.length !== ctx.pointDim) throw new ClayError(`Every point needs ${ctx.pointDim} numbers here, not ${p.length}.`);
+                ctx.points.push(p.map(num));
+              }
+              return;
+            }
+          }
           for (const w of s.words) {
             const kk = kw(w);
             if ((kk === 'radius' || kk === 'width') && ctx.pointShape === 'pipe' && !ctx.env.has(w)) continue;
@@ -1711,19 +2082,184 @@
           }
           const values = args.map((a) => evalExpr(a, ctx.env));
           for (let d = args.length; d < def.params.length; d++) values.push(evalExpr(def.params[d].def, def.env));
-          if (ctx.depth + 1 > LIMITS.depth) throw new ClayError(`"${def.name}" calls itself too many times.`);
-          const env = new Env(def.env);
-          def.params.forEach((prm, idx) => env.def(prm.name, values[idx]));
-          if (ctx.points) {
-            // Inside lathe/extrude/pipe a custom command may produce points
-            if (i < s.words.length) throw new ClayError(`I don't know what to do with "${s.words[i]}" here.`);
-            execBlock(def.body, Object.assign({}, ctx, { env, depth: ctx.depth + 1 }));
-            return;
+          instance(def, values, s.words, i, ctx, s);
+          return;
+        }
+        case 'use': {
+          const holder = ctx.env.lookup('@' + s.name.toLowerCase());
+          const def = holder ? holder.vars.get('@' + s.name.toLowerCase()) : libraryDef(s.name);
+          if (!def) {
+            const names = partNames(ctx.env);
+            throw new ClayError(`There is no part "${s.name}".${suggest(s.name.toLowerCase(), names)} Parts: ${names.join(', ')}.`);
           }
-          const props = readProps(s.words, i, ctx.env, GROUP_PROPS);
-          const node = Object.assign({ type: 'group', children: [], line: s.line, name: def.name }, transformOf(props));
+          const values = def.params.map(() => undefined);
+          let i = 0;
+          while (i < s.words.length) {
+            const w = s.words[i];
+            const idx = def.params.findIndex((prm) => prm.name.toLowerCase() === w.toLowerCase());
+            if (idx < 0) break;
+            if (i + 1 >= s.words.length) throw new ClayError(`A value is missing after "${w}".`);
+            values[idx] = evalExpr(s.words[i + 1], ctx.env);
+            i += 2;
+          }
+          if (i < s.words.length && !(kw(s.words[i]) in PROPS)) {
+            const own = def.params.map((prm) => prm.name);
+            throw new ClayError(`"${def.name}" has no value "${s.words[i]}".${suggest(s.words[i].toLowerCase(), own)} Its values: ${own.join(', ') || 'none'}.`);
+          }
+          def.params.forEach((prm, idx) => {
+            if (values[idx] !== undefined) return;
+            if (prm.def === null) throw new ClayError(`"${def.name}" needs a value for "${prm.name}", e.g.  use ${def.name} ${prm.name} 1`);
+            values[idx] = evalExpr(prm.def, def.env);
+          });
+          try {
+            instance(def, values, s.words, i, ctx, s);
+          } catch (err) {
+            if (def.lib && err instanceof ClayError) {
+              err.message = `In the part "${def.name}": ${err.message}`;
+              err.line = s.line;
+            }
+            throw err;
+          }
+          return;
+        }
+        case 'param': {
+          const w = s.words;
+          let min = null, max = null, step = null;
+          for (let i = 1; i < w.length; i += 2) {
+            const k2 = kw(w[i]);
+            if (i + 1 >= w.length || !['from', 'to', 'step'].includes(k2)) {
+              throw new ClayError(`I don't know "${w[i]}" here. This is how it works:  param height 2 from 0.5 to 5 step 0.1`);
+            }
+            const v = num(evalExpr(w[i + 1], ctx.env));
+            if (k2 === 'from') min = v; else if (k2 === 'to') max = v; else step = v;
+          }
+          const def = num(evalExpr(w[0], ctx.env));
+          if (min === null) min = def < 0 ? def * 2 : 0;
+          if (max === null) max = def > 0 ? def * 2 : def < 0 ? 0 : 1;
+          if (min > max) [min, max] = [max, min];
+          if (step === null || step <= 0) {
+            const span = max - min;
+            step = [def, min, max].every(Number.isInteger) && span >= 10 ? 1 : span <= 2 ? 0.01 : span <= 20 ? 0.05 : 0.5;
+          }
+          let value = def;
+          const over = state.paramValues ? state.paramValues[s.name] : undefined;
+          if (typeof over === 'number' && Number.isFinite(over)) value = over;
+          ctx.env.set(s.name, value);
+          if (!state.params.has(s.name)) state.params.set(s.name, { name: s.name, value, default: def, min, max, step, line: s.line });
+          return;
+        }
+        case 'scatter': {
+          const w = s.words;
+          const n = Math.floor(num(evalExpr(w[0], ctx.env)));
+          if (n > 10000) throw new ClayError('scatter allows at most 10000 copies.');
+          let target = null, area = null, seedV = null, varName = null, top = false, upright = false;
+          const rest = [];
+          for (let i = 1; i < w.length; i++) {
+            const k2 = kw(w[i]);
+            const isVar = ctx.env.has(w[i]);
+            if (k2 === 'on' && i + 1 < w.length) target = wordValue(w[++i], ctx.env);
+            else if (!isVar && ['area', 'bereich'].includes(k2) && i + 2 < w.length) {
+              area = [num(evalExpr(w[i + 1], ctx.env)), num(evalExpr(w[i + 2], ctx.env))];
+              i += 2;
+            } else if (k2 === 'seed' && i + 1 < w.length) seedV = num(evalExpr(w[++i], ctx.env));
+            else if (k2 === 'as' && i + 1 < w.length) varName = w[++i];
+            else if (!isVar && ['top', 'oben'].includes(k2)) top = true;
+            else if (!isVar && ['upright', 'aufrecht', 'gerade'].includes(k2)) upright = true;
+            else rest.push(w[i]);
+          }
+          if (!target && !area) throw new ClayError('Scatter where? For example:  scatter 40 on "ground"   or   scatter 40 area 10 10');
+          if (varName && (!isIdent(varName) || isReserved(varName))) throw new ClayError(`"${varName}" can't be used as the counter name.`);
+          const props = readProps(rest, 0, ctx.env, ['color', 'material', 'opacity', 'name']);
+          const rng = mulberry32(seedV === null ? 7919 * s.line + n : Math.round(seedV));
+          const node = { type: 'group', name: 'scatter', children: [], line: s.line, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+          if (props.name) node.label = props.name;
+          const inv = Mat.invert(ctx.mat);
+          const sample = area
+            ? () => ({ local: [(rng() - 0.5) * area[0], 0, (rng() - 0.5) * area[1]], normal: null })
+            : (() => {
+              const next = surfaceSampler(target, rng, top);
+              return () => {
+                const hit = next();
+                return hit && { local: Mat.point(inv, hit.point), normal: unit(Mat.dirT(ctx.mat, hit.normal)) };
+              };
+            })();
+          const style = styleOf(ctx.style, props);
+          for (let k = 0; k < n; k++) {
+            const hit = sample();
+            if (!hit) continue;
+            const spin = Math.round(rng() * 3600) / 10;
+            const rotation = upright || !hit.normal ? [0, spin, 0] : aimRotation(hit.normal, [0, spin, 0]);
+            const copy = {
+              type: 'group', name: 'Copy ' + (k + 1), children: [], line: s.line,
+              position: hit.local.map((v) => Math.round(v * 1e6) / 1e6), rotation, scale: [1, 1, 1],
+            };
+            const c = child(ctx, { style, out: copy.children, mat: Mat.mul(ctx.mat, Mat.compose(copy.position, copy.rotation, copy.scale)) });
+            if (varName) c.env.def(varName, k);
+            execBlock(s.body, c);
+            node.children.push(copy);
+          }
+          push(ctx, node);
+          return;
+        }
+        case 'along': {
+          const w = s.words;
+          const pts = evalExpr(w[0], ctx.env);
+          const n = Math.floor(num(evalExpr(w[1], ctx.env)));
+          if (n < 1 || n > 10000) throw new ClayError('along needs 1 to 10000 copies, e.g.  along path 12');
+          let follow = false, closed = false, varName = null;
+          const rest = [];
+          for (let i = 2; i < w.length; i++) {
+            const k2 = kw(w[i]);
+            const isVar = ctx.env.has(w[i]);
+            if (!isVar && ['follow', 'folge', 'folgen'].includes(k2)) follow = true;
+            else if (!isVar && ['closed', 'geschlossen', 'loop'].includes(k2)) closed = true;
+            else if (k2 === 'as' && i + 1 < w.length) varName = w[++i];
+            else rest.push(w[i]);
+          }
+          if (varName && (!isIdent(varName) || isReserved(varName))) throw new ClayError(`"${varName}" can't be used as the counter name.`);
+          const sp = splineOf(pts, closed);
+          if (sp.at(0).length !== 3) throw new ClayError('"along" needs points with 3 values (x y z), e.g. vec(0, 1, 0).');
+          const props = readProps(rest, 0, ctx.env, ['color', 'material', 'opacity', 'name']);
+          const node = { type: 'group', name: 'along', children: [], line: s.line, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+          if (props.name) node.label = props.name;
+          const style = styleOf(ctx.style, props);
+          for (let k = 0; k < n; k++) {
+            const t = closed ? k / n : n === 1 ? 0 : k / (n - 1);
+            const copy = {
+              type: 'group', name: 'Copy ' + (k + 1), children: [], line: s.line,
+              position: sp.at(t), rotation: follow ? aimRotation(sp.dir(t), [0, 0, 0]) : [0, 0, 0], scale: [1, 1, 1],
+            };
+            const c = child(ctx, { style, out: copy.children, mat: Mat.mul(ctx.mat, Mat.compose(copy.position, copy.rotation, copy.scale)) });
+            if (varName) c.env.def(varName, k);
+            execBlock(s.body, c);
+            node.children.push(copy);
+          }
+          push(ctx, node);
+          return;
+        }
+        case 'modify': {
+          const props = readProps(s.words, 0, ctx.env, [...GROUP_PROPS, 'detail']);
+          const style = styleOf(ctx.style, props);
+          const amount = s.amount === null ? null : num(evalExpr(s.amount, ctx.env));
+          let node;
+          if (s.op === 'subdivide') {
+            const levels = amount === null ? 2 : Math.round(amount);
+            if (levels < 1 || levels > 4) throw new ClayError('subdivide can be 1 to 4 (how often it smooths), e.g.  subdivide 2');
+            node = Object.assign({ type: 'subdivide', levels, children: [], line: s.line }, transformOf(props));
+            node.override = props.color || props.material || props.opacity ? style : null;
+          } else {
+            const a = amount === null ? 0.05 : amount;
+            if (!(a > 0)) throw new ClayError(`The value after "${s.op}" must be greater than 0, e.g.  ${s.op} 0.05`);
+            node = Object.assign({ type: 'smooth', op: s.op, k: 0, children: [], line: s.line }, transformOf(props));
+            if (s.op === 'bevel') node.blur = a; else node.shell = a;
+            node.detail = props.detail ? Math.max(16, Math.min(200, Math.round(props.detail[0]))) : 80;
+            node.material = style.material;
+            node.opacity = style.opacity;
+            node.override = props.color ? style : null;
+          }
           place(node, props);
-          execBlock(def.body, { env, style: styleOf(ctx.style, props), out: node.children, depth: ctx.depth + 1, mat: frameOf(ctx, node) });
+          execBlock(s.body, child(ctx, { style, out: node.children, mat: frameOf(ctx, node) }));
+          if (!node.children.length) throw new ClayError(`"${s.op}" needs at least one shape inside.`);
           push(ctx, node);
           return;
         }
@@ -1744,7 +2280,7 @@
       walk(nodes);
     }
     state.named = new Map();
-    return { nodes, shapes };
+    return { nodes, shapes, params: [...state.params.values()] };
   }
 
   // For indentation in the editor: does the line start a block?
@@ -1813,9 +2349,9 @@
   };
 
   const Clay = {
-    run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS,
+    run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS, autoClose, LIBRARY,
     // For the editor: distance fields for "smooth" blocks
-    geom: { Mat, sdfNode, sminK, color: () => fieldColor },
+    geom: { Mat, sdfNode, sminK, smoothField, color: () => fieldColor },
     SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
   };

@@ -45,11 +45,23 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Copies:** `array 12 rotate 30` – circles, rows, staircases in one line
 - **Programming:** variables, math, loops (`repeat x from 1 to 10`, `repeat c in [...]`), lists, if/else, groups, custom commands with default values, custom functions (`fn`), randomness and `noise` for landscapes. Points for shapes can be computed too.
 
+**Big scenes fast (1.0.4):**
+- **Ready-made parts:** `use wheel`, `use tree`, `use window` … 14 parts with their own values, plus your own parts (⚙ Parts)
+- **Scatter:** `scatter 300 on "ground" top` – forests, rocks, crowds on any surface
+- **Curves:** `along path 20 follow`, `curve(path, 40)` – copies and pipes along smooth curves
+- **Sliders:** `param height 3 from 1 to 8` – drag to try sizes live
+- **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
+- **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
+
 **App:**
 - The model rebuilds instantly as you type
 - Error messages with tips (`Did you mean "sphere"?`)
 - **Like Blender:** scene tree, properties panel, move/rotate/scale gizmos, Shift+A to add, views 1/3/7, ortho (5), wireframe/X-ray (Z), axis gizmo – everything writes straight into the code
 - Clicking an object in the 3D view jumps to its line of code
+- **Several scenes as tabs** (Ctrl+T); each tab remembers its code and camera
+- **Watch Claude work live:** when an agent builds via MCP, the lines it writes light up and the model grows step by step
+- **Editor:** snippets (`rep` + Tab fills in a whole `repeat` block), hover help for every word
+- **AI Assistant:** watch the model appear while the AI writes, let it check its own result with pictures, or get 3 variants to pick from
 - 6 materials: normal, matte, shiny, metal, glass, glow
 - Menu with Save, Save As, Open, Export
 - 19 examples: figure, Ferris wheel, island, die, mug, vase, chess pieces, spaceship, star, castle, robot …
