@@ -209,7 +209,7 @@ const TOOLS = [
   },
   {
     name: 'sculpt',
-    description: 'Sculpts a named part like clay with a brush stroke: draw (build up), carve (dig in), smooth (even out), flatten (towards a plane), grab (pull the surface "by" a distance). Points are world coordinates and snap onto the surface, so rough positions are fine. The stroke is saved as a "stroke" line in a  sculpt … end  block around the part (made automatically). Works in the open scene. Example: part "head", brush "carve", points [[-0.3, 1.9, 0.9]], radius 0.12 → an eye socket.',
+    description: 'Sculpts a named part like clay with a brush stroke: draw (build up), carve (dig in), smooth (even out), flatten (towards a plane), grab (pull the surface "by" a distance). Points are world coordinates and snap onto the surface, so rough positions are fine. The stroke is saved as a "stroke" line in a  sculpt … end  block around the part (made automatically). Works in any scene, also one that is not open. Example: part "head", brush "carve", points [[-0.3, 1.9, 0.9]], radius 0.12 → an eye socket.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -219,7 +219,7 @@ const TOOLS = [
         radius: { type: 'number', description: 'Brush size in model units. Default: 8% of the part.' },
         strength: { type: 'number', description: 'draw/carve: how high or deep, in model units (default 0.3 × radius). smooth/flatten: 0 … 1 (default 0.5).' },
         by: { type: 'array', items: { type: 'number' }, description: 'grab only: how far to pull [dx, dy, dz].' },
-        normal: { type: 'array', items: { type: 'number' }, description: 'flatten only: which way the flat plane faces. Default: away from the part.' },
+        normal: { type: 'array', items: { type: 'number' }, description: 'flatten only: which way the flat plane faces. Default: the surface direction at the first point.' },
         mirror: { type: 'boolean', description: 'Also make the mirrored stroke on the other side (x → -x). Default false.' },
         snap: { type: 'boolean', description: 'Move the points onto the surface first. Default true.' },
         screenshot: { type: 'boolean', description: 'Also return an image of the model. Default false.' },

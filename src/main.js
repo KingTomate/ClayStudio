@@ -3527,61 +3527,86 @@ function diffRange(a, b) {
   return [p, a.length - q, b.slice(p, b.length - q)];
 }
 
-// sculpt (MCP): one brush stroke on a named part, in world coordinates
+// sculpt (MCP): one brush stroke on a named part, in world coordinates.
+// Works from the code alone, so it also works in scenes (tabs) that are not open.
 function agentSculpt(sc, p) {
   const type = { draw: 'draw', carve: 'carve', smooth: 'smooth', flatten: 'flatten', grab: 'grab' }[String(p.brush || 'draw').toLowerCase()];
   if (!type) throw new Error('brush can be draw, carve, smooth, flatten or grab.');
   const want = String(p.part || '').toLowerCase();
   if (!want) throw new Error('"part" is missing: the name of the part to sculpt (give it one with  name "…" ).');
-  let obj = null;
+  const old = codeOf(sc);
+  let result;
+  try { result = Clay.run(old, { params: sc === activeScene ? paramOverrides : undefined, library: userLibrary }); }
+  catch (e) { throw new Error(`Scene "${sc.title}" has an error${e.line ? ' in line ' + e.line : ''}: ${e.message} Fix it first.`); }
+  // Find the part and the matrix of what it sits in
+  const M = Clay.geom.Mat;
+  let found = null;
   const names = new Set();
-  for (const o of objByPath.values()) {
-    const n = o.userData.node;
-    if (!n || !n.label) continue;
-    names.add(n.label);
-    if (!obj && String(n.label).toLowerCase() === want) obj = o;
-  }
-  if (!obj) throw new Error(`Nothing named "${p.part}" in scene "${sc.title}". ${names.size ? 'Names: ' + [...names].slice(0, 40).join(', ') : 'Give the part a name first.'}`);
-  const node = obj.userData.node;
-  if ((lineUses.get(node.line) || 0) > 1) throw new Error(`"${p.part}" is made several times from line ${node.line} (repeat, array, define). Sculpting works on parts written once.`);
+  const walk = (list, parent) => {
+    for (const n of list) {
+      if (found) return;
+      if (n.label) {
+        names.add(n.label);
+        if (String(n.label).toLowerCase() === want) { found = { node: n, parent }; return; }
+      }
+      if (n.children) walk(n.children, M.mul(parent, M.compose(n.position, n.rotation, n.scale)));
+    }
+  };
+  walk(result.nodes, M.identity());
+  if (!found) throw new Error(`Nothing named "${p.part}" in scene "${sc.title}". ${names.size ? 'Names: ' + [...names].slice(0, 40).join(', ') : 'Give the part a name first.'}`);
+  const node = found.node;
+  if ((countLines(result.nodes).get(node.line) || 0) > 1) throw new Error(`"${p.part}" is made several times from line ${node.line} (repeat, array, define). Sculpting works on parts written once.`);
+  const parentM = new THREE.Matrix4().fromArray(found.parent);
+  const parentInv = parentM.clone().invert();
+  const isSculpt = node.type === 'smooth' && node.sculpt;
+  const frameM = isSculpt ? parentM.clone().multiply(new THREE.Matrix4().fromArray(M.compose(node.position, node.rotation, node.scale))) : parentM;
+  const frame = new THREE.Object3D();
+  frameM.decompose(frame.position, frame.quaternion, frame.scale);
+  frame.updateMatrixWorld(true);
+
+  // The distance field of the part, in world coordinates
+  const parentScale = Math.max(1e-6, new THREE.Vector3().setFromMatrixScale(parentM).toArray().reduce((x, y) => x + Math.abs(y), 0) / 3);
+  const toLocal = (w) => w.clone().applyMatrix4(parentInv).toArray();
+  const field = (w) => Clay.geom.sdfNode(node, toLocal(w)) * parentScale;
+  const gradient = (w) => {
+    const e = 1e-3, d = field(w);
+    return new THREE.Vector3(
+      field(w.clone().setX(w.x + e)) - d, field(w.clone().setY(w.y + e)) - d, field(w.clone().setZ(w.z + e)) - d,
+    ).normalize();
+  };
   const raw = Array.isArray(p.points) ? p.points : [];
   const pts = (Array.isArray(raw[0]) ? raw : [raw]).filter((q) => Array.isArray(q) && q.length === 3).map((q) => new THREE.Vector3(...q.map(Number)));
   if (!pts.length) throw new Error('"points" is missing: one or more world points [x, y, z] on the surface, e.g. [[0, 1.8, 0.9], [0.3, 1.8, 0.9]].');
-  const isSculpt = node.type === 'smooth' && node.sculpt;
   // Points snap onto the surface (so rough positions are fine)
   if (p.snap !== false) {
-    const parent = obj.parent || modelRoot;
-    const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
-    const f = (q) => Clay.geom.sdfNode(node, q);
-    pts.forEach((w) => {
-      let q = w.clone().applyMatrix4(inv).toArray();
-      for (let i = 0; i < 8; i++) {
-        const d = f(q), e = 1e-3;
-        const g = [f([q[0] + e, q[1], q[2]]) - d, f([q[0], q[1] + e, q[2]]) - d, f([q[0], q[1], q[2] + e]) - d];
-        const l = Math.hypot(...g) || 1;
-        q = [q[0] - (g[0] / l) * d, q[1] - (g[1] / l) * d, q[2] - (g[2] / l) * d];
+    for (const w of pts) {
+      for (let i = 0; i < 12; i++) {
+        const d = field(w);
         if (Math.abs(d) < 1e-4) break;
+        w.addScaledVector(gradient(w), -d);
       }
-      w.fromArray(q).applyMatrix4(parent.matrixWorld);
-    });
+    }
   }
-  const box = new THREE.Box3().setFromObject(obj);
-  const size = box.isEmpty() ? 1 : box.getSize(new THREE.Vector3()).length();
-  const radius = Number(p.radius) > 0 ? Number(p.radius) : size * 0.08;
+  const nrm = gradient(pts[0]);
+  // How thick the part is under the first point (for the default brush size)
+  let thick = 0;
+  for (let i = 0, q = pts[0].clone(); i < 200; i++) {
+    const d = field(q);
+    if (i > 0 && d > 0) break;
+    const step = Math.max(-d, 0.005);
+    q.addScaledVector(nrm, -step);
+    thick += step;
+    if (thick > 1e4) break;
+  }
+  const radius = Number(p.radius) > 0 ? Number(p.radius) : Math.max(0.01, thick * 0.14);
   const strength = p.strength != null ? Number(p.strength) : null;
   const st = {
-    type, r: radius, node, isSculpt, frame: isSculpt ? obj : (obj.parent || modelRoot),
+    type, r: radius, node, isSculpt, frame,
     s: type === 'draw' || type === 'carve' ? (strength ?? radius * 0.3) : Math.max(0, Math.min(1, strength ?? 0.5)),
     points: pts, start: pts[0].clone(), delta: new THREE.Vector3(...(Array.isArray(p.by) ? p.by.map(Number) : [0, 0, 0])),
-    normal: new THREE.Vector3(...(Array.isArray(p.normal) ? p.normal.map(Number) : [0, 1, 0])).normalize(),
+    normal: Array.isArray(p.normal) ? new THREE.Vector3(...p.normal.map(Number)).normalize() : nrm.clone(),
   };
   if (type === 'grab' && st.delta.length() === 0) throw new Error('A grab needs "by": how far to pull, e.g. [0, 0.3, 0].');
-  if (type === 'flatten' && !Array.isArray(p.normal)) {
-    // The plane faces away from the part at the first point
-    const c = box.getCenter(new THREE.Vector3());
-    st.normal.copy(pts[0]).sub(c).normalize();
-  }
-  const old = codeOf(sc);
   const next = codeWithStroke(old, node, isSculpt, strokeLines(st, !!p.mirror));
   const [a, b, mid] = diffRange(old, next);
   claudeActivity(`sculpts "${node.label}" (${type})`, '✋');
@@ -3697,13 +3722,7 @@ async function mcpCall(method, p = {}) {
       claudeActivity(`changes ${edits.length > 1 ? edits.length + ' places from line ' : 'line '}${line}${where(sc)}`, '✎');
       return changeResult(sc, agentChange(sc, a, b, mid));
     }
-    case 'sculpt': {
-      const sc = sceneFor(p);
-      if (sc !== activeScene) throw new Error(`Sculpting works in the open scene. Call open_scene "${sc.title}" first.`);
-      await waitForBuild(buildWanted, 30000);
-      if (lastError) throw new Error(`Scene "${sc.title}" has an error in line ${lastError.line}: ${lastError.message} Fix it first.`);
-      return agentSculpt(sc, p);
-    }
+    case 'sculpt': return agentSculpt(sceneFor(p), p);
     case 'textures':
       return { textures: Clay.TEXTURE_LIST.map(([name, looks, size, color2]) => ({ name, looks, size, color2 })) };
     case 'set_texture': {

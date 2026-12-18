@@ -56,7 +56,7 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 **Sculpting (1.0.7):**
 - **✋ Sculpt (B):** shape the model like clay with brushes – draw, carve, smooth, flatten, grab – with size, strength and left/right mirror
 - Every stroke is saved as a `stroke` line in a `sculpt` block: Ctrl+Z works, and the model stays code
-- For AI agents: the `sculpt` tool (brush strokes on named parts in world coordinates, snapped onto the surface)
+- For AI agents: the `sculpt` tool (brush strokes on named parts in world coordinates, snapped onto the surface) – since 1.0.8 also in scenes (tabs) that are not open
 
 **Textures (1.0.6):**
 - `texture brick 0.5` – 24 ready-made patterns: wood, planks, bark, marble, stone, brick, tiles, roof, checker, stripes, dots, grid, hex, scales, noise, concrete, sand, grass, brushed, rust, carbon, fabric, leather, camo
