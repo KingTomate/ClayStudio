@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { setupAi } = require('./ai');
 const { setupUpdater } = require('./updater');
+const { setupTextures } = require('./textures');
 
 const ROOT = path.join(__dirname, '..');
 const ICON = path.join(ROOT, 'build', 'icon.png');
@@ -41,6 +42,7 @@ if (!app.requestSingleInstanceLock()) {
     startBridge();
     setupAi();
     setupUpdater();
+    setupTextures();
   });
 }
 

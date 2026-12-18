@@ -53,6 +53,11 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
+**Texture pack (1.0.9):**
+- 38 real photo textures (wood floors, bricks, stone walls, roofs, forest ground, sand, snow, asphalt, rusty metal, denim, leather …), free from [Poly Haven](https://polyhaven.com) (CC0)
+- Download them once inside the app: click the version (top left) → **⬇ Download textures** (33 MB, checked after the download)
+- Use them like the patterns: `texture red_brick 1`, `texture oak_floor` – also for AI agents (`list_textures`, `set_texture`)
+
 **Sculpting (1.0.7):**
 - **✋ Sculpt (B):** shape the model like clay with brushes – draw, carve, smooth, flatten, grab – with size, strength and left/right mirror
 - Every stroke is saved as a `stroke` line in a `sculpt` block: Ctrl+Z works, and the model stays code

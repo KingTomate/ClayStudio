@@ -17,6 +17,7 @@ import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh
 import fontData from './fonts/droid_sans_bold.typeface.json';
 import { DOCS, FUNC_DOCS } from './docs.js';
 import { patternImages } from './textures.js';
+import { TEXTURE_PACK } from './texture-pack.js';
 
 const Clay = window.Clay;
 const CLAY_EXAMPLES = window.CLAY_EXAMPLES;
@@ -217,6 +218,51 @@ const materialCache = new Map();
 // --- Textures: patterns laid onto any shape from three sides (no UVs needed) -----
 
 const textureCache = new Map();
+
+// Photo textures (texture pack): known by name always, pictures only after the download
+Clay.setPhotoTextures(TEXTURE_PACK.textures.map((t) => [t[0], t[3]]));
+const photo = { base: null, ready: false };
+const PHOTO_BUMP = { wood: 0.7, stone: 1.6, roof: 1.6, ground: 1.3, concrete: 0.8, metal: 0.8, fabric: 0.8 };
+const photoInfo = (name) => TEXTURE_PACK.textures.find((t) => t[0] === name);
+
+const photoUsable = () => photo.ready;
+
+// A warning for the status bar when the code uses photos that are not downloaded
+function photoWarning(nodes) {
+  if (photo.ready) return null;
+  let line = null;
+  const walk = (list) => { for (const n of list) { if (line) return; if (n.texture && n.texture.photo) line = n.line; if (n.children) walk(n.children); } };
+  walk(nodes);
+  if (!line) return null;
+  return { line, message: desktop
+    ? 'Photo textures are not downloaded yet: click the version (top left) → "Download textures". Until then these shapes have no texture.'
+    : 'Photo textures need the ClayStudio app with the texture pack (download it there: click the version, top left).' };
+}
+
+// Was the pack downloaded earlier? Then load it and rebuild if the model uses photos.
+async function initPhotoTextures() {
+  try {
+    if (desktop && desktop.texturesInfo) {
+      const i = await desktop.texturesInfo();
+      photo.ready = !!i.installed;
+      photo.base = i.base;
+    } else {
+      // In a browser: a folder "texture-pack" next to index.html (for testing)
+      const res = await fetch('texture-pack/LICENSE.txt', { method: 'HEAD' });
+      photo.ready = res.ok;
+      photo.base = 'texture-pack/';
+    }
+  } catch { photo.ready = false; }
+  if (photo.ready) photosChanged();
+}
+
+// After the download: forget the textureless materials and build again
+function photosChanged() {
+  for (const k of [...textureCache.keys()]) if (k.startsWith('photo:')) textureCache.delete(k);
+  materialCache.clear();
+  rebuildNow();
+}
+
 const FLAT_DETAIL = (() => {
   const t = new THREE.DataTexture(new Uint8Array([128, 0, 0, 255]), 1, 1);
   t.needsUpdate = true;
@@ -236,10 +282,21 @@ function imageUrl(path) {
 }
 
 function textureMaps(t) {
-  const key = t.image ? 'img:' + t.image : t.name;
+  const key = t.image ? 'img:' + t.image : t.photo ? 'photo:' + t.photo : t.name;
   if (textureCache.has(key)) return textureCache.get(key);
   let maps;
-  if (t.image) {
+  if (t.photo) {
+    if (!photoUsable()) return null;
+    const file = photo.base + t.photo.replace(/_/g, '-');
+    const color = new THREE.TextureLoader().load(file + '.color.jpg', undefined, undefined, () => {
+      showWarningOnce(`The photo texture "${t.photo}" could not be loaded – download the textures again.`);
+    });
+    color.colorSpace = THREE.SRGBColorSpace;
+    color.userData.mimeType = 'image/jpeg'; // smaller GLB files
+    const height = new THREE.TextureLoader().load(file + '.height.jpg');
+    const info = photoInfo(t.photo);
+    maps = { shade: repeatTexture(color), detail: repeatTexture(height), mean: 1, image: true, bump: PHOTO_BUMP[info ? info[1] : ''] ?? 1 };
+  } else if (t.image) {
     const tex = new THREE.TextureLoader().load(imageUrl(t.image), undefined, undefined, () => {
       showWarningOnce(`The picture "${t.image}" for "texture" could not be loaded.`);
     });
@@ -342,7 +399,7 @@ function addTexture(m, t) {
     uClayImage: { value: maps.image ? 1 : 0 },
     uClayColor2: { value: c2 },
     uClayUseColor2: { value: t.color2 ? 1 : 0 },
-    uClayBump: { value: maps.image ? 0 : (TEXTURE_BUMP[t.name] ?? 0.5) * 0.02 / (t.size || 1) },
+    uClayBump: { value: maps.bump ? maps.bump * 0.02 / (t.size || 1) : maps.image ? 0 : (TEXTURE_BUMP[t.name] ?? 0.5) * 0.02 / (t.size || 1) },
   };
   m.userData.texture = t;
   textureUniforms.set(m, uniforms);
@@ -375,7 +432,7 @@ function makeMaterial(color, kind, opacity, doubleSide, texture = null) {
   if (opacity < 1) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
   if (doubleSide) m.side = THREE.DoubleSide;
   m.name = `${kind}-${c.getHexString()}`;
-  if (texture) { addTexture(m, texture); m.name += '-' + (texture.name || 'picture'); }
+  if (texture) { addTexture(m, texture); m.name += '-' + (texture.name || texture.photo || 'picture'); }
   materialCache.set(key, m);
   return m;
 }
@@ -1335,6 +1392,8 @@ function rebuild(preview = null) {
   const ms = Math.round(performance.now() - t0);
   if (preview == null) {
     lastWarnings = result.warnings || [];
+    const pw = photoWarning(result.nodes);
+    if (pw) lastWarnings = [...lastWarnings, pw];
     statusEl.className = lastWarnings.length ? 'warn' : 'ok';
     statusEl.textContent = lastWarnings.length
       ? `⚠ ${lastWarnings[0].line ? 'Line ' + lastWarnings[0].line + ': ' : ''}${lastWarnings[0].message}${lastWarnings.length > 1 ? ` (+${lastWarnings.length - 1} more)` : ''}`
@@ -2624,7 +2683,7 @@ function bakedMap(t, color, vertexColors) {
   const key = JSON.stringify([t, color, vertexColors]);
   if (bakedMaps.has(key)) return bakedMaps.get(key);
   let tex;
-  if (t.image) {
+  if (t.image || t.photo) {
     tex = textureMaps(t).shade;
   } else {
     const p = patternImages(t.name);
@@ -2664,7 +2723,7 @@ function exportMaterial(m) {
   const out = m.clone();
   out.userData = {};
   out.map = bakedMap(t, m.color, m.vertexColors);
-  if (!m.vertexColors || t.image) out.color = new THREE.Color(1, 1, 1);
+  if (!m.vertexColors || t.image || t.photo) out.color = new THREE.Color(1, 1, 1);
   return out;
 }
 
@@ -3724,7 +3783,11 @@ async function mcpCall(method, p = {}) {
     }
     case 'sculpt': return agentSculpt(sceneFor(p), p);
     case 'textures':
-      return { textures: Clay.TEXTURE_LIST.map(([name, looks, size, color2]) => ({ name, looks, size, color2 })) };
+      return {
+        textures: Clay.TEXTURE_LIST.map(([name, looks, size, color2]) => ({ name, looks, size, color2 })),
+        photos: TEXTURE_PACK.textures.map(([name, group, looks, size]) => ({ name, group, looks, size })),
+        photos_ready: photo.ready,
+      };
     case 'set_texture': {
       const sc = sceneFor(p);
       const old = codeOf(sc);
@@ -3906,6 +3969,63 @@ if (desktop && desktop.onUpdateProgress) {
   });
 }
 
+// --- Texture pack: download button in the versions dialog ----------------------
+const texDl = { status: 'idle', pct: 0, error: '' };
+const packMB = () => Math.round(TEXTURE_PACK.bytes / 1048576);
+
+function texAreaHtml() {
+  const n = TEXTURE_PACK.textures.length;
+  const head = `<b>🖼 Texture pack</b> <span class="hint-small">${n} photo textures (wood, stone, roofs, ground, metal, fabric) · ${packMB()} MB · free (CC0, Poly Haven)</span>`;
+  if (!desktop || !desktop.texturesDownload) return head + '<p class="hint-small">Download it in the ClayStudio app.</p>';
+  if (texDl.status === 'downloading') {
+    return head + `<div class="upd-bar"><i style="width:${texDl.pct}%"></i></div><p class="hint-small">Downloading textures … ${texDl.pct}%</p>`;
+  }
+  if (photo.ready) {
+    return head + `<p class="ok">✓ Installed – use them like  <code>texture oak_floor</code>  ·  <code>texture red_brick 0.8</code></p>
+      <div class="row"><button class="btn small" data-tex-list="1">Show all names</button> <button class="btn small" data-tex-remove="1">Remove (frees ${packMB()} MB)</button></div>`;
+  }
+  return head + `<div class="row"><button class="btn update" data-tex-download="1">⬇ Download textures (${packMB()} MB)</button></div>
+    ${texDl.status === 'error' ? `<p class="warn">${escapeHtml(texDl.error)}</p>` : ''}
+    <p class="hint-small">Real photo textures for your models. They are checked after the download and stay on this computer (also for later versions).</p>`;
+}
+
+function refreshTexArea() {
+  const a = $('tex-area');
+  if (a) a.innerHTML = texAreaHtml();
+}
+
+async function downloadTextures() {
+  Object.assign(texDl, { status: 'downloading', pct: 0, error: '' });
+  refreshTexArea();
+  const r = await desktop.texturesDownload();
+  if (r.ok) {
+    Object.assign(texDl, { status: 'idle', pct: 100 });
+    photo.ready = true;
+    photo.base = r.base;
+    photosChanged();
+    flash(`${TEXTURE_PACK.textures.length} photo textures installed`);
+  } else Object.assign(texDl, { status: 'error', error: r.error });
+  refreshTexArea();
+}
+
+if (desktop && desktop.onTexturesProgress) {
+  desktop.onTexturesProgress(({ received, total }) => {
+    const pct = total ? Math.min(99, Math.floor((received / total) * 100)) : 0;
+    if (pct === texDl.pct) return;
+    texDl.pct = pct;
+    const bar = document.querySelector('#tex-area .upd-bar i');
+    const txt = document.querySelector('#tex-area .upd-bar + p');
+    if (bar) bar.style.width = pct + '%';
+    if (txt) txt.textContent = `Downloading textures … ${pct}%`;
+  });
+}
+
+function texNamesHtml() {
+  const groups = {};
+  for (const [name, group, looks] of TEXTURE_PACK.textures) (groups[group] ||= []).push(`<code title="${escapeHtml(looks)}">${name}</code>`);
+  return Object.entries(groups).map(([g, list]) => `<p><b>${g}</b>: ${list.join(' ')}</p>`).join('');
+}
+
 async function openVersions() {
   const dlg = $('versions-dialog');
   const body = $('versions-body');
@@ -3939,10 +4059,17 @@ async function openVersions() {
       ${notes ? `<ul>${notes}</ul>` : ''}</div>`;
   }).join('');
   body.innerHTML = `<p>You have <b>ClayStudio ${escapeHtml(CLAY_VERSION)}</b>.</p>${head}
+    <div class="update-box" id="tex-area">${texAreaHtml()}</div>
     <h3>All versions</h3>${rows || '<p class="hint-small">No versions published yet.</p>'}`;
 }
 
 $('versions-body').addEventListener('click', (e) => {
+  if (e.target.closest('[data-tex-download]') && desktop) { downloadTextures(); return; }
+  if (e.target.closest('[data-tex-list]')) { const a = $('tex-area'); if (a && !a.querySelector('.tex-names')) a.insertAdjacentHTML('beforeend', `<div class="tex-names">${texNamesHtml()}</div>`); return; }
+  if (e.target.closest('[data-tex-remove]') && desktop) {
+    desktop.texturesRemove().then(() => { photo.ready = false; photosChanged(); refreshTexArea(); });
+    return;
+  }
   const u = e.target.closest('[data-update]');
   if (u && desktop) { startUpdate(u.dataset.update); return; }
   if (e.target.closest('[data-install]') && desktop) { desktop.updateInstall(); return; }
@@ -3954,6 +4081,7 @@ $('version-btn').addEventListener('click', openVersions);
 $('btn-update').addEventListener('click', openVersions);
 $('versions-close').addEventListener('click', () => { $('versions-dialog').hidden = true; });
 $('versions-dialog').addEventListener('pointerdown', (e) => { if (e.target === $('versions-dialog')) $('versions-dialog').hidden = true; });
+initPhotoTextures();
 // In the app: look for a new version a few seconds after start (silently)
 if (desktop) setTimeout(() => loadReleases().then((l) => showUpdateButton(newestRelease(l))).catch(() => {}), 4000);
 
@@ -4067,7 +4195,7 @@ function completionWords(lineBefore, code) {
     if (src) add(partParams(src).map((p) => p.name), 'value');
   }
   if (prev === 'material') { add([...Clay.MATERIALS, ...Object.keys(Clay.MATERIAL_ALIASES)], 'mat'); return words; }
-  if (prev === 'texture' || prev === 'textur' || prev === 'muster') { add([...Clay.TEXTURES, 'none'], 'mat'); return words; }
+  if (prev === 'texture' || prev === 'textur' || prev === 'muster') { add([...Clay.TEXTURES, ...Clay.photoTextures(), 'none'], 'mat'); return words; }
   if (prev === 'color') { add(CSS_COLORS, 'color'); add(Object.keys(Clay.COLOR_ALIASES), 'color'); }
   if (prev === 'on') { add([...names].map((n) => `"${n}"`), 'name'); return words; }
   if (firstWord) {

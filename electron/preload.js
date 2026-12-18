@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('claystudio', {
   updateInstall: () => ipcRenderer.invoke('update-install'),
   onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (_e, p) => cb(p)),
 
+  // Texture pack (photo textures)
+  texturesInfo: () => ipcRenderer.invoke('textures-info'),
+  texturesDownload: () => ipcRenderer.invoke('textures-download'),
+  texturesRemove: () => ipcRenderer.invoke('textures-remove'),
+  onTexturesProgress: (cb) => ipcRenderer.on('textures-progress', (_e, p) => cb(p)),
+
   // AI assistant (the key stays in the main process)
   aiKeyInfo: () => ipcRenderer.invoke('ai-key-info'),
   aiSetKey: (key) => ipcRenderer.invoke('ai-set-key', key),

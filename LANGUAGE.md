@@ -111,6 +111,30 @@ box size 1.2 0.6 0.6 color #707880 material metal texture rust
 - A picture works too: `texture "C:/textures/planks.jpg" 2` (its own colors are used; it is repeated every 2 units).
 - Textures also come along when you export **GLB** (as real pictures with UVs).
 
+#### Photo textures (texture pack)
+
+38 real photo textures, free from [Poly Haven](https://polyhaven.com) (CC0). Download them once in the app: click the **version** (top left) → **⬇ Download textures** (about 34 MB). They stay on your computer, also after updates.
+
+```clay
+box size 4 2.4 3 at 0 1.2 0 texture red_brick 1      // a real brick wall
+box size 8 0.2 8 texture grass_path 2                 // tile size 2
+cube texture oak_floor                                // default tile size
+```
+
+| Group | Names |
+|---|---|
+| wood | `oak_floor`, `parquet`, `old_planks`, `deck`, `painted_wood`, `tree_bark` |
+| stone | `red_brick`, `old_brick`, `castle_wall`, `stone_wall`, `rock_face`, `mossy_rock`, `pebbles`, `sandstone`, `marble_floor`, `granite_tiles`, `floor_tiles` |
+| roof | `slate_roof`, `roof_tiles` |
+| ground | `forest_floor`, `leaves`, `dry_mud`, `snow`, `beach_sand`, `gravel`, `asphalt`, `grass_path` |
+| concrete | `concrete_floor`, `concrete_wall`, `plaster`, `painted_plaster` |
+| metal | `rusty_metal`, `green_rust`, `metal_plate`, `corrugated`, `blue_metal` |
+| fabric | `denim`, `brown_leather` |
+
+- Photos keep their own colors (the part color is not used) and have real bumps.
+- If the pack is not downloaded, the shapes just have no texture and the status bar says how to get it.
+- Names use `_` (`oak_floor`), because `-` is minus in Clay.
+
 | Texture | German | Looks like | Tile size |
 |---|---|---|---|
 | `wood` | `holz` | wood grain with rings | 1 |

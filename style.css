@@ -623,3 +623,8 @@ footer {
 .brush-check { display: flex; gap: 6px; align-items: center; margin-top: 7px; cursor: pointer; }
 .sculpt-hint { margin-top: 7px; color: var(--muted); line-height: 1.4; }
 canvas.sculpting { cursor: crosshair; }
+
+/* Texture pack box in the versions dialog */
+#tex-area { background: #252a35; border-color: #4a5878; }
+.tex-names { margin-top: 6px; max-height: 180px; overflow: auto; font-size: 12px; }
+.tex-names code { display: inline-block; margin: 0 4px 3px 0; }

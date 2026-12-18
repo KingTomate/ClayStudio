@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 // Tests for the Clay language:  node test/run-tests.js
 const Clay = require('../clay.js');
 const EXAMPLES = require('../examples.js');
@@ -449,6 +451,25 @@ check('German words', () => {
   const n = Clay.run('formen\n  kugel\n  strich graben 0.2 at 0 1 0\nend').nodes[0];
   assert(n.sculpt && n.strokes[0].type === 'carve', 'not parsed');
 });
+
+console.log('Photo textures (1.0.9):');
+check('photo textures resolve with their default size', () => {
+  Clay.setPhotoTextures([['oak_floor', 1.7], ['red_brick', 1]]);
+  const a = Clay.run('cube texture oak_floor').nodes[0].texture;
+  const b = Clay.run('texture red_brick 0.5\ncube').nodes[0].texture;
+  assert(a.photo === 'oak_floor' && a.size === 1.7 && b.photo === 'red_brick' && b.size === 0.5, JSON.stringify([a, b]));
+});
+check('photo textures take no second color', () => expectError('cube texture red_brick 1 red', 1, 'own colors'));
+check('unknown texture suggests photos', () => expectError('cube texture oak_flor', 1, 'oak_floor'));
+check('pack catalog matches the app pin', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'texture-pack.js'), 'utf8');
+  const pin = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'electron', 'texture-pack.json'), 'utf8'));
+  assert(src.includes(pin.sha256) && src.includes(pin.url) && src.includes(String(pin.bytes)), 'renderer and main process pins differ');
+  const names = [...src.matchAll(/\['([a-z_]+)', '/g)].map((m) => m[1]);
+  assert(names.length >= 30 && new Set(names).size === names.length, 'names: ' + names.length);
+  for (const n of names) assert(/^[a-z]+(_[a-z]+)*$/.test(n), 'bad name ' + n);
+});
+Clay.setPhotoTextures([]);
 
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');
 process.exit(failed ? 1 : 0);

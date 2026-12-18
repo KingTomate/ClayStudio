@@ -52,7 +52,7 @@ export const DOCS = {
   seed: { sig: 'seed 42', doc: 'Other random numbers (random, pick, scatter) – same seed, same result.' },
   color: { sig: 'color red', doc: 'Color for the next shapes (name, #ff8800, rgb(…), hsl(…)). As a property: cube color red.' },
   material: { sig: 'material metal', doc: 'Material: normal, matte, shiny, metal, glass, glow.' },
-  texture: { sig: 'texture brick 0.5', doc: 'Pattern on the surface, tinted with the color: wood planks bark marble stone brick tiles roof checker stripes dots grid hex scales noise concrete sand grass brushed rust carbon fabric leather camo. Optional: tile size, second color (texture checker 1 white). texture none removes it.' },
+  texture: { sig: 'texture brick 0.5', doc: 'Pattern on the surface, tinted with the color – or a photo from the texture pack (oak_floor, red_brick, slate_roof …, download under the version top left): wood planks bark marble stone brick tiles roof checker stripes dots grid hex scales noise concrete sand grass brushed rust carbon fabric leather camo. Optional: tile size, second color (texture checker 1 white). texture none removes it.' },
   opacity: { sig: 'opacity 0.5', doc: 'See-through: 0 = invisible, 1 = solid.' },
   point: { sig: 'point x y (z)', doc: 'A point for lathe, extrude or pipe. point curve(path, 40) adds many at once.' },
   fn: { sig: 'fn name(x) = x * 2', doc: 'Your own math function.', snip: 'fn ${1:double}(${2:x}) = ${3:x * 2}$0' },

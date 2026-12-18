@@ -144,6 +144,12 @@
     ['camo', 'camouflage blotches', 3, null],
   ];
   const TEXTURES = TEXTURE_LIST.map((t) => t[0]);
+  // Photo textures from the texture pack (set by the app): name -> default tile size
+  const PHOTO_TEXTURES = new Map();
+  function setPhotoTextures(list) {
+    PHOTO_TEXTURES.clear();
+    for (const [name, size] of list) PHOTO_TEXTURES.set(String(name).toLowerCase(), Number(size) || 1);
+  }
   const TEXTURE_ALIASES = {
     holz: 'wood', bretter: 'planks', dielen: 'planks', rinde: 'bark', marmor: 'marble', stein: 'stone', steine: 'stone',
     ziegel: 'brick', backstein: 'brick', bricks: 'brick', fliesen: 'tiles', dach: 'roof', dachziegel: 'roof', shingles: 'roof', rooftiles: 'roof', kacheln: 'tiles', tile: 'tiles', schach: 'checker',
@@ -1017,7 +1023,15 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
     }
     const name = TEXTURE_ALIASES[l] || l;
     const info = TEXTURE_LIST.find((t) => t[0] === name);
-    if (!info) throw new ClayError(`There is no texture "${raw}". Available: ${TEXTURES.join(', ')}.${suggest(l, TEXTURES)}`);
+    if (!info && PHOTO_TEXTURES.has(l)) {
+      // A photo from the texture pack: real colors, so no second color
+      if (args.length > 2) throw new ClayError(`"${raw}" is a photo texture with its own colors – it takes no second color.`);
+      return { photo: l, size: size ?? PHOTO_TEXTURES.get(l) };
+    }
+    if (!info) {
+      const all = [...TEXTURES, ...PHOTO_TEXTURES.keys()];
+      throw new ClayError(`There is no texture "${raw}". Patterns: ${TEXTURES.join(', ')}.${PHOTO_TEXTURES.size ? ` Photos: ${[...PHOTO_TEXTURES.keys()].join(', ')}.` : ''}${suggest(l, all)}`);
+    }
     const t = { name, size: size ?? info[2] };
     if (args.length > 2) t.color2 = resolveColor([args[2]], env);
     else if (info[3]) t.color2 = info[3];
@@ -2904,7 +2918,8 @@ end` },
     run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS, autoClose, LIBRARY,
     // For the editor: distance fields for "smooth" blocks
     geom: { Mat, sdfNode, sminK, smoothField, loftRings, loftField, loftTriangles, color: () => fieldColor },
-    SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, TEXTURES, TEXTURE_LIST, BRUSH_NAMES, FUNCS: Object.keys(FUNCS),
+    SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, TEXTURES, TEXTURE_LIST, BRUSH_NAMES, setPhotoTextures,
+    photoTextures: () => [...PHOTO_TEXTURES.keys()], FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
   };
 
