@@ -726,6 +726,40 @@ repeat floors as i
 end
 ```
 
+### `sculpt` – shaping like clay with brushes
+
+Click **✋ Sculpt** above the 3D view (or press **B**) and drag over the model with a brush, like in Blender's sculpt mode:
+
+| Brush | Does |
+|---|---|
+| **Draw** | Builds up clay along the stroke (Shift: digs in) |
+| **Carve** | Digs in (Shift: builds up) – eye sockets, grooves, wrinkles |
+| **Smooth** | Evens out bumps and dents |
+| **Flatten** | Pushes the surface towards a flat plane |
+| **Grab** | Pulls the surface – noses, ears, horns, tails |
+
+- **Size** and **Strength** are sliders in the brush panel; **[** and **]** change the size. **Mirror left/right** makes every stroke on both sides (x).
+- Dragging on empty space still turns the view. **Esc** or **B** ends sculpting.
+- Every stroke is saved as a line in the code, so **Ctrl+Z** undoes it and the model can still be changed in code. The first stroke on a part puts it into a `sculpt` block by itself:
+
+```clay
+sculpt name "head" color #e0b090
+  sphere radius 1 at 0 1.5 0
+  stroke carve 0.15 0.045 at -0.28 1.78 0.92          // left eye
+  stroke carve 0.15 0.045 at 0.28 1.78 0.92           // right eye
+  stroke draw 0.12 0.1 at 0 1.58 1  0 1.42 1          // nose (a path of 2 points)
+  stroke grab 0.5 by 0 0.4 0 at 0 2.5 0               // pull the top up
+  stroke smooth 0.3 0.6 at 0 2.6 0
+  stroke flatten 0.8 1 normal 0 -1 0 at 0 0.5 0       // flat bottom
+end
+```
+
+- `sculpt` works like `smooth`: everything inside melts together (default softness 0.03), then the strokes shape it. `sculpt detail 150` gives finer details (slower).
+- `stroke BRUSH SIZE STRENGTH at x y z  x y z …` – the points are the path of the stroke, in the coordinates of the sculpt block. For draw and carve the strength is the height in model units; for smooth and flatten it is 0 … 1.
+- `stroke grab SIZE by dx dy dz at x y z` pulls the surface at that point by that distance. `stroke flatten … normal x y z` says which way the flat side faces.
+- Brushes in German: `auftragen`, `graben`, `glätten`, `abflachen`, `ziehen`; `formen` = `sculpt`, `strich` = `stroke`.
+- Parts made several times from one line (repeat, array, define) can't be sculpted by clicking – sculpt the original or write the strokes into the code.
+
 ### `bevel`, `shell` and `subdivide`
 
 - `bevel 0.05 … end` – rounds every edge of the shapes inside, also edges made with `subtract`.

@@ -32,9 +32,9 @@
   const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3 };
   // Combining shapes (boolean)
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
-  const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'deform', 'loft', 'section',
+  const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'sculpt', 'deform', 'loft', 'section',
     'scatter', 'along', 'bevel', 'shell', 'subdivide', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
-  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'texture', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use'];
+  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'texture', 'stroke', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use'];
   const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
   // Property -> [min, max] values
@@ -106,7 +106,7 @@
     vereine: 'union', plus: 'union', abziehen: 'subtract', minus: 'subtract', schneide: 'intersect',
     schnitt: 'intersect', spiegle: 'mirror', spiegel: 'mirror', spiegeln: 'mirror',
     reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step',
-    gelenk: 'joint', weich: 'smooth', verformen: 'deform', verforme: 'deform', biege: 'bend', biegen: 'bend',
+    gelenk: 'joint', weich: 'smooth', formen: 'sculpt', modellieren: 'sculpt', strich: 'stroke', pinsel: 'stroke', verformen: 'deform', verforme: 'deform', biege: 'bend', biegen: 'bend',
     verdrehe: 'twist', verdrehen: 'twist', verjüngen: 'taper', verjuengen: 'taper', spitz: 'taper',
     querschnitt: 'section', rechteck: 'rect', ausrichtung: 'align', ziel: 'aim', richtung: 'aim',
     verteile: 'scatter', streue: 'scatter', entlang: 'along', fase: 'bevel', abrunden_kanten: 'bevel', hohl: 'shell',
@@ -184,7 +184,7 @@
   const ALL_KEYWORDS = new Set([...SHAPES, ...BLOCK_WORDS, ...STATEMENT_WORDS, ...HELPER_WORDS]);
   const isReserved = (name) => ALL_KEYWORDS.has(kw(name));
   const isIdent = (s) => /^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/.test(s);
-  const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', 'array', 'joint', 'smooth', 'deform', 'loft', 'section',
+  const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', 'array', 'joint', 'smooth', 'sculpt', 'deform', 'loft', 'section',
     'scatter', 'along', 'bevel', 'shell', 'subdivide',
     ...DEFORM_WORDS, ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
 
@@ -817,13 +817,19 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
           continue;
         }
 
-        if (k === 'smooth') {
+        if (k === 'smooth' || k === 'sculpt') {
           // smooth 0.1   ...   end   (blends shapes softly into each other)
+          // sculpt   ...   stroke draw …   end   (the same, plus brush strokes)
           let w = words.slice(1);
           let amount = null;
           if (w.length && !(kw(w[0]) in PROPS)) { amount = w[0]; w = w.slice(1); }
-          const blk = parseBlock(['end'], line, 'smooth');
-          body.push({ k: 'smooth', amount, words: w, body: blk.body, line });
+          const blk = parseBlock(['end'], line, k);
+          body.push({ k: 'smooth', sculpt: k === 'sculpt', amount, words: w, body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'stroke') {
+          body.push({ k: 'stroke', words: words.slice(1), line });
           continue;
         }
 
@@ -1577,15 +1583,130 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
     }
   }
 
+  // --- Sculpting: brush strokes change the field of a sculpt block -------------------
+  //   stroke draw 0.2 0.05 at x y z x y z …     builds up along the path
+  //   stroke carve 0.2 0.05 at …                digs in
+  //   stroke smooth 0.3 0.5 at …                evens out bumps
+  //   stroke flatten 0.3 0.5 normal 0 1 0 at …  pushes towards a flat plane
+  //   stroke grab 0.4 by 0 0.3 0 at x y z       pulls the surface around a point
+  const BRUSHES = { draw: 'draw', add: 'draw', build: 'draw', auftragen: 'draw', carve: 'carve', dig: 'carve', graben: 'carve',
+    smooth: 'smooth', soften: 'smooth', glätten: 'smooth', glaetten: 'smooth', flatten: 'flatten', abflachen: 'flatten',
+    grab: 'grab', pull: 'grab', move: 'grab', ziehen: 'grab' };
+  const BRUSH_NAMES = ['draw', 'carve', 'smooth', 'flatten', 'grab'];
+
+  function readStroke(words, env) {
+    if (!words.length) throw new ClayError('Which brush?  stroke draw 0.2 0.05 at 0 1 0 0.1 1 0');
+    const type = BRUSHES[String(words[0]).toLowerCase()];
+    if (!type) throw new ClayError(`There is no brush "${words[0]}". Brushes: ${BRUSH_NAMES.join(', ')}.${suggest(String(words[0]).toLowerCase(), BRUSH_NAMES)}`);
+    const parts = { head: [] };
+    let cur = 'head';
+    for (const w of words.slice(1)) {
+      const k = String(w).toLowerCase();
+      if (k === 'at' || k === 'bei' || k === 'by' || k === 'um' || k === 'normal') { cur = { bei: 'at', um: 'by' }[k] || k; parts[cur] = []; continue; }
+      const v = evalExpr(w, env);
+      if (Array.isArray(v)) parts[cur].push(...v.flat().map(num)); else parts[cur].push(num(v));
+    }
+    const [r, strength] = parts.head;
+    if (!(r > 0)) throw new ClayError(`The brush size comes first and must be greater than 0, e.g.  stroke ${type} 0.2 …`);
+    const at = parts.at || [];
+    if (at.length < 3 || at.length % 3) throw new ClayError('After "at" come the points of the stroke: x y z for each point.');
+    const pts = [];
+    for (let i = 0; i < at.length; i += 3) pts.push([at[i], at[i + 1], at[i + 2]]);
+    const st = { type, r, pts };
+    if (type === 'draw' || type === 'carve') st.s = strength ?? r * 0.25;
+    else if (type === 'smooth' || type === 'flatten') st.s = Math.max(0, Math.min(1, strength ?? 0.5));
+    if (type === 'grab') {
+      if (!parts.by || parts.by.length !== 3) throw new ClayError('A grab stroke needs how far to pull:  stroke grab 0.4 by 0 0.3 0 at x y z');
+      st.by = parts.by;
+      st.steps = Math.max(1, Math.min(40, Math.ceil(Math.hypot(...st.by) / (r * 0.3))));
+    }
+    if (type === 'flatten') {
+      const nrm = parts.normal && parts.normal.length === 3 ? parts.normal : [0, 1, 0];
+      st.normal = unit(nrm);
+    }
+    // Box around everything the stroke can change (for speed)
+    const pad = r + (st.by ? Math.hypot(...st.by) : 0) + (type === 'smooth' ? r * 0.4 : 0);
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const p of pts) for (let i = 0; i < 3; i++) { box[i] = Math.min(box[i], p[i] - pad); box[i + 3] = Math.max(box[i + 3], p[i] + pad); }
+    if (st.by) for (let i = 0; i < 3; i++) { box[i] = Math.min(box[i], pts[0][i] + st.by[i] - pad); box[i + 3] = Math.max(box[i + 3], pts[0][i] + st.by[i] + pad); }
+    st.box = box;
+    return st;
+  }
+
+  const brushFall = (t) => (t >= 1 ? 0 : (1 - t * t) * (1 - t * t));
+  function pathDist(pts, p) {
+    let best = Infinity;
+    if (pts.length === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1], p[2] - pts[0][2]);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const ab0 = b[0] - a[0], ab1 = b[1] - a[1], ab2 = b[2] - a[2];
+      const len = ab0 * ab0 + ab1 * ab1 + ab2 * ab2;
+      let t = len > 0 ? ((p[0] - a[0]) * ab0 + (p[1] - a[1]) * ab1 + (p[2] - a[2]) * ab2) / len : 0;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(p[0] - a[0] - ab0 * t, p[1] - a[1] - ab1 * t, p[2] - a[2] - ab2 * t);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+  const SMOOTH_DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+  // The field after the first k strokes
+  function strokeField(S, p, k, noSmooth, base) {
+    let add = 0;
+    while (k > 0) {
+      const s = S[k - 1];
+      const b = s.box;
+      if (p[0] < b[0] || p[0] > b[3] || p[1] < b[1] || p[1] > b[4] || p[2] < b[2] || p[2] > b[5]) { k--; continue; }
+      if (s.type === 'draw' || s.type === 'carve') {
+        const w = brushFall(pathDist(s.pts, p) / s.r);
+        if (w > 0) add += (s.type === 'draw' ? -s.s : s.s) * w;
+        k--;
+        continue;
+      }
+      if (s.type === 'grab') {
+        // A long pull is done in small steps, so the clay stretches instead of tearing off
+        const c = s.pts[0];
+        const n = s.steps;
+        const st0 = s.by[0] / n, st1 = s.by[1] / n, st2 = s.by[2] / n;
+        for (let j = n - 1; j >= 0; j--) {
+          const cx = c[0] + st0 * (j + 1), cy = c[1] + st1 * (j + 1), cz = c[2] + st2 * (j + 1);
+          const w = brushFall(Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz) / s.r);
+          if (w > 0) p = [p[0] - st0 * w, p[1] - st1 * w, p[2] - st2 * w];
+        }
+        k--;
+        continue;
+      }
+      if (s.type === 'smooth' && noSmooth) { k--; continue; }
+      const w = brushFall(pathDist(s.pts, p) / s.r) * s.s;
+      if (w <= 0) { k--; continue; }
+      const d0 = strokeField(S, p, k - 1, noSmooth, base);
+      if (s.type === 'flatten') {
+        const c = s.pts[0];
+        const plane = (p[0] - c[0]) * s.normal[0] + (p[1] - c[1]) * s.normal[1] + (p[2] - c[2]) * s.normal[2];
+        return add + d0 + (plane - d0) * w;
+      }
+      // smooth: move towards the average of the neighbours (evens out bumps and dents)
+      const h = s.r * 0.35;
+      let sum = 0;
+      for (const o of SMOOTH_DIRS) sum += strokeField(S, [p[0] + o[0] * h, p[1] + o[1] * h, p[2] + o[2] * h], k - 1, true, base);
+      return add + d0 + (sum / 6 - d0) * Math.min(1, w * 1.5);
+    }
+    return add + base(p);
+  }
+
   // smooth, bevel (rounded edges) and shell (hollow) share one field
   const BLUR_DIRS = [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1], [-1, 1, -1], [-1, -1, 1], [-1, -1, -1]]
     .map((v) => v.map((x) => x / Math.sqrt(3)));
   function smoothField(n, q, band = 0) {
-    const raw = (p) => {
+    const raw0 = (p) => {
       let d = sdfChildren(n.children, p, n.k);
       if (n.shell) d = Math.max(d, -(d + n.shell));
       return d;
     };
+    const raw = n.strokes && n.strokes.length ? (p) => {
+      const d = strokeField(n.strokes, p, n.strokes.length, false, raw0);
+      return d;
+    } : raw0;
     let d = raw(q);
     const color = fieldColor;
     if (n.blur > 0 && Math.abs(d) < n.blur * 0.75 + band) {
@@ -2108,6 +2229,7 @@ end` },
       return Object.assign({
         env: new Env(ctx.env), style: Object.assign({}, ctx.style), out: ctx.out, depth: ctx.depth,
         points: ctx.points, pointDim: ctx.pointDim, pointShape: ctx.pointShape, mat: ctx.mat, loft: ctx.loft,
+        strokes: ctx.strokes, strokeMat: ctx.strokeMat,
       }, extra);
     }
 
@@ -2290,6 +2412,12 @@ end` },
           push(ctx, node);
           return;
         }
+        case 'stroke': {
+          if (!ctx.strokes) throw new ClayError('"stroke" only works inside a  sculpt … end  block.');
+          if (ctx.strokeMat !== ctx.mat) throw new ClayError('"stroke" must stand directly inside  sculpt , not inside another block.');
+          ctx.strokes.push(readStroke(s.words, ctx.env));
+          return;
+        }
         case 'point': {
           if (!ctx.points) throw new ClayError('"point" only works inside lathe, extrude or pipe.');
           const vals = [];
@@ -2383,12 +2511,27 @@ end` },
           return;
         }
         case 'smooth': {
-          const amount = s.amount === null ? 0.1 : num(evalExpr(s.amount, ctx.env));
-          if (amount < 0) throw new ClayError('How soft? The value after "smooth" must be 0 or more, e.g.  smooth 0.1');
+          const word = s.sculpt ? 'sculpt' : 'smooth';
+          const amount = s.amount === null ? (s.sculpt ? 0.03 : 0.1) : num(evalExpr(s.amount, ctx.env));
+          if (amount < 0) throw new ClayError(`How soft? The value after "${word}" must be 0 or more, e.g.  ${word} 0.1`);
           const props = readProps(s.words, 0, ctx.env, [...GROUP_PROPS, 'detail']);
           const style = styleOf(ctx.style, props);
           const node = Object.assign({ type: 'smooth', k: amount, children: [], line: s.line }, transformOf(props));
-          node.detail = props.detail ? Math.max(16, Math.min(200, Math.round(props.detail[0]))) : 72;
+          node.detail = props.detail ? Math.max(16, Math.min(200, Math.round(props.detail[0]))) : s.sculpt ? 100 : 72;
+          if (s.sculpt) {
+            node.sculpt = true;
+            node.strokes = [];
+            place(node, props);
+            const frame = frameOf(ctx, node);
+            execBlock(s.body, child(ctx, { style, out: node.children, mat: frame, strokes: node.strokes, strokeMat: frame }));
+            if (!node.children.length) throw new ClayError('"sculpt" needs at least one shape inside to start from, e.g.  sphere radius 1');
+            node.material = style.material;
+            node.opacity = style.opacity;
+            node.texture = style.texture || null;
+            node.override = props.color ? style : null;
+            push(ctx, node);
+            return;
+          }
           node.material = style.material;
           node.opacity = style.opacity;
           node.texture = style.texture || null;
@@ -2761,7 +2904,7 @@ end` },
     run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS, autoClose, LIBRARY,
     // For the editor: distance fields for "smooth" blocks
     geom: { Mat, sdfNode, sminK, smoothField, loftRings, loftField, loftTriangles, color: () => fieldColor },
-    SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, TEXTURES, TEXTURE_LIST, FUNCS: Object.keys(FUNCS),
+    SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, TEXTURES, TEXTURE_LIST, BRUSH_NAMES, FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
   };
 

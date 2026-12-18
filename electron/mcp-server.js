@@ -208,6 +208,33 @@ const TOOLS = [
     },
   },
   {
+    name: 'sculpt',
+    description: 'Sculpts a named part like clay with a brush stroke: draw (build up), carve (dig in), smooth (even out), flatten (towards a plane), grab (pull the surface "by" a distance). Points are world coordinates and snap onto the surface, so rough positions are fine. The stroke is saved as a "stroke" line in a  sculpt … end  block around the part (made automatically). Works in the open scene. Example: part "head", brush "carve", points [[-0.3, 1.9, 0.9]], radius 0.12 → an eye socket.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        part: { type: 'string', description: 'Name of the part (from  name "..."  in the code).' },
+        brush: { type: 'string', enum: ['draw', 'carve', 'smooth', 'flatten', 'grab'], description: 'Default draw.' },
+        points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'The path of the stroke: world points [[x, y, z], …]. One point = a dab.' },
+        radius: { type: 'number', description: 'Brush size in model units. Default: 8% of the part.' },
+        strength: { type: 'number', description: 'draw/carve: how high or deep, in model units (default 0.3 × radius). smooth/flatten: 0 … 1 (default 0.5).' },
+        by: { type: 'array', items: { type: 'number' }, description: 'grab only: how far to pull [dx, dy, dz].' },
+        normal: { type: 'array', items: { type: 'number' }, description: 'flatten only: which way the flat plane faces. Default: away from the part.' },
+        mirror: { type: 'boolean', description: 'Also make the mirrored stroke on the other side (x → -x). Default false.' },
+        snap: { type: 'boolean', description: 'Move the points onto the surface first. Default true.' },
+        screenshot: { type: 'boolean', description: 'Also return an image of the model. Default false.' },
+        scene: SCENE_PROP,
+      },
+      required: ['part', 'points'],
+    },
+    run: async (a) => {
+      const r = await afterChange(await sceneCall('sculpt', a, {
+        part: a.part, brush: a.brush, points: a.points, radius: a.radius, strength: a.strength, by: a.by, normal: a.normal, mirror: a.mirror, snap: a.snap,
+      }));
+      return withShot(r, a.screenshot);
+    },
+  },
+  {
     name: 'list_textures',
     description: 'Lists the ready-made surface textures (wood, brick, marble, roof, rust, carbon …) with what they look like and their tile size. Use them in code as  texture NAME [tile size] [second color], e.g.  box … color #b0482c texture brick 0.5 – or give named parts a texture with set_texture.',
     inputSchema: { type: 'object', properties: {} },
@@ -427,6 +454,7 @@ const INSTRUCTIONS = [
   'The user watches you work live: changed lines light up and the model grows line by line.',
   'Your connection remembers its scene: after open_scene or set_code with scene, later tools work there even if the user opens another tab.',
   'edit_code takes several edits at once (one rebuild). Before set_code the old code is backed up (restore_backup).',
+  'Sculpt details like clay with the sculpt tool (draw, carve, smooth, flatten, grab on a named part: eye sockets, muscles, wrinkles, noses) – or write  sculpt … stroke … end  blocks yourself.',
   'Make surfaces look real with textures: add  texture brick / wood / planks / marble / stone / tiles / roof / rust / grass / concrete / carbon / fabric …  to a shape (tinted by its color, optional tile size and second color), or call set_texture for named parts. list_textures shows them all.',
 ].join(' ');
 

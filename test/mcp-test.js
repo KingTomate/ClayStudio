@@ -57,6 +57,11 @@ const fake = http.createServer((req, res) => {
     else if (method === 'screenshot') result = { ...status, images: (params.views || ['iso']).map((v) => ({ view: v, data: 'iVBORw0KGgo=' })) };
     else if (method === 'reference') result = '# Clay';
     else if (method === 'textures') result = { textures: [{ name: 'brick', looks: 'brick wall', size: 1, color2: '#d8d2c8' }, { name: 'wood', looks: 'wood grain', size: 1, color2: null }] };
+    else if (method === 'sculpt') {
+      app.lastSculpt = params;
+      app.build++;
+      result = { ...status, applied: true, build: app.build, pending: true, brush: params.brush || 'draw', radius: 0.1 };
+    }
     else if (method === 'set_texture') {
       app.lastTexture = params;
       app.build++;
@@ -120,6 +125,9 @@ fake.listen(0, '127.0.0.1', async () => {
   check('set_texture passes parts, size and color', !st.result.isError && app.lastTexture.parts[0] === 'wall' && app.lastTexture.size === 0.5 && app.lastTexture.color2 === 'white', JSON.stringify(st));
   const st2 = await rpc('tools/call', { name: 'set_texture', arguments: { texture: 'brick' } });
   check('set_texture needs parts or lines', st2.result.isError, JSON.stringify(st2));
+
+  const sc = await rpc('tools/call', { name: 'sculpt', arguments: { part: 'head', brush: 'carve', points: [[0, 1, 1]], radius: 0.1, mirror: true } });
+  check('sculpt passes the stroke', !sc.result.isError && app.lastSculpt.part === 'head' && app.lastSculpt.brush === 'carve' && app.lastSculpt.mirror === true, JSON.stringify(sc));
 
   console.log('Scenes and builds:');
   check('new tools listed', ['wait_build', 'close_scene', 'rename_scene', 'restore_backup', 'list_scenes', 'open_scene'].every((n) => names.includes(n)), names.join());

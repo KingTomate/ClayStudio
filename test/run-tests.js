@@ -409,5 +409,46 @@ check('texture can be changed in a line', () => {
   assert(Clay.lineProp.set('cube texture brick 0.5', 'texture', ['wood']) === 'cube texture wood', 'set');
 });
 
+console.log('Sculpting (1.0.7):');
+const sculptField = (strokes) => {
+  const n = Clay.run('sculpt\n  sphere radius 1\n' + strokes + 'end').nodes[0];
+  return (p) => Clay.geom.smoothField(n, p);
+};
+check('sculpt block melts its parts and keeps strokes', () => {
+  const n = Clay.run('sculpt\n  sphere radius 1\n  stroke draw 0.3 0.1 at 0 1 0\nend').nodes[0];
+  assert(n.type === 'smooth' && n.sculpt && n.strokes.length === 1 && n.detail === 100, JSON.stringify(n.strokes));
+});
+check('draw builds up, carve digs in', () => {
+  const up = sculptField('  stroke draw 0.3 0.1 at 0 1 0\n'), down = sculptField('  stroke carve 0.3 0.1 at 0 1 0\n');
+  assert(up([0, 1.08, 0]) < 0, 'draw: ' + up([0, 1.08, 0]));
+  assert(down([0, 0.92, 0]) > 0, 'carve: ' + down([0, 0.92, 0]));
+});
+check('draw along a path makes a ridge', () => {
+  const f = sculptField('  stroke draw 0.2 0.1 at 0 1 0  0.5 0.866 0\n');
+  const mid = [0.25 * 1.06, 0.968 * 1.06, 0];
+  assert(f(mid) < 0, 'middle of the path not raised: ' + f(mid));
+});
+check('grab pulls without tearing', () => {
+  const f = sculptField('  stroke grab 0.5 by 0 0.6 0 at 0 1 0\n');
+  for (const y of [1.1, 1.3, 1.5]) assert(f([0, y, 0]) < 0, 'gap at y ' + y + ': ' + f([0, y, 0]));
+  assert(f([0, 1.75, 0]) > 0, 'pulled too far');
+});
+check('flatten makes a flat side', () => {
+  const f = sculptField('  stroke flatten 0.8 1 normal 0 -1 0 at 0 -0.8 0\n');
+  assert(Math.abs(f([0, -0.8, 0])) < 0.02 && f([0, -0.9, 0]) > 0, f([0, -0.8, 0]) + ' / ' + f([0, -0.9, 0]));
+});
+check('smooth evens out a dent', () => {
+  const dent = sculptField('  stroke carve 0.2 0.1 at 0 1 0\n');
+  const fixed = sculptField('  stroke carve 0.2 0.1 at 0 1 0\n  stroke smooth 0.4 1 at 0 1 0\n');
+  assert(fixed([0, 0.95, 0]) < dent([0, 0.95, 0]), dent([0, 0.95, 0]) + ' -> ' + fixed([0, 0.95, 0]));
+});
+check('stroke outside sculpt', () => expectError('stroke draw 0.2 at 0 0 0', 1, 'inside a  sculpt'));
+check('unknown brush', () => expectError('sculpt\n  sphere\n  stroke paint 0.2 at 0 0 0\nend', 3, 'Brushes: draw'));
+check('grab needs by', () => expectError('sculpt\n  sphere\n  stroke grab 0.2 at 0 0 0\nend', 3, 'how far to pull'));
+check('German words', () => {
+  const n = Clay.run('formen\n  kugel\n  strich graben 0.2 at 0 1 0\nend').nodes[0];
+  assert(n.sculpt && n.strokes[0].type === 'carve', 'not parsed');
+});
+
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');
 process.exit(failed ? 1 : 0);

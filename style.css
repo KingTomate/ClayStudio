@@ -608,3 +608,18 @@ footer {
 .agent-feed div div { color: #cfcfcf; margin-top: 3px; }
 .agent-feed div div:first-child { color: var(--text); }
 #viewport.flash::before { content: ''; position: absolute; inset: 0; background: rgba(255,255,255,.25); pointer-events: none; z-index: 4; }
+
+/* Sculpt mode */
+.sculpt-panel { position: absolute; top: 10px; right: 10px; z-index: 6; width: 290px; padding: 8px 10px 10px;
+  background: rgba(30, 30, 30, .94); border: 1px solid var(--line-2); border-radius: 8px; font-size: 12px; }
+.sculpt-panel[hidden] { display: none; }
+.sculpt-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+.sculpt-x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; }
+.sculpt-x:hover { color: var(--text); }
+#brush-seg button { flex: 1; padding: 4px 4px; font-size: 11.5px; }
+.brush-row { display: grid; grid-template-columns: 58px 1fr 44px; align-items: center; gap: 6px; margin-top: 7px; }
+.brush-row input { width: 100%; accent-color: var(--accent, #e8a33c); }
+.brush-row i { font-style: normal; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.brush-check { display: flex; gap: 6px; align-items: center; margin-top: 7px; cursor: pointer; }
+.sculpt-hint { margin-top: 7px; color: var(--muted); line-height: 1.4; }
+canvas.sculpting { cursor: crosshair; }

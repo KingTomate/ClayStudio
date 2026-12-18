@@ -30,6 +30,8 @@ export const DOCS = {
   mirror: { sig: 'mirror x … end', doc: 'Copies everything inside to the other side (x, y, z or several: mirror x z).', snip: 'mirror ${1:x}\n  $0\nend' },
   array: { sig: 'array 8 rotate 0 45 0 as k … end', doc: 'Copies with a step each time: move (at), turn (rotate) or grow (scale).', snip: 'array ${1:8} rotate 0 ${2:45} 0 as ${3:k}\n  $0\nend' },
   joint: { sig: 'joint elbow at 0 1 0 … end', doc: 'A part that turns around its "at" point. Bend it with pose.', snip: 'joint ${1:elbow} at ${2:0 1 0}\n  $0\nend' },
+  sculpt: { sig: 'sculpt … stroke … end', doc: 'Shape like clay: the shapes inside melt together, then brush strokes change them. Easiest with ✋ Sculpt (B) in the 3D view.', snip: 'sculpt\n  $0\nend' },
+  stroke: { sig: 'stroke draw 0.2 0.05 at x y z …', doc: 'A brush stroke inside sculpt: draw, carve, smooth, flatten (normal x y z) or grab (by dx dy dz). Size, strength, then the path after at.' },
   smooth: { sig: 'smooth 0.1 … end', doc: 'Melts the shapes inside softly into each other (figures, clay look). detail 100 = finer.', snip: 'smooth ${1:0.1}\n  $0\nend' },
   deform: { sig: 'deform bend 30 twist 45 taper 0.5 … end', doc: 'Bends, twists or tapers everything inside along y.', snip: 'deform bend ${1:30}\n  $0\nend' },
   bend: { sig: 'bend 30 … end', doc: 'Bends everything inside (degrees).' },

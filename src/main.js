@@ -635,6 +635,11 @@ function smoothGeometry(n) {
   const box = new THREE.Box3().setFromObject(tmp);
   disposeTree(tmp);
   if (box.isEmpty()) return null;
+  // Brush strokes can build up or pull the surface beyond the parts
+  for (const st of n.strokes || []) {
+    box.expandByPoint(new THREE.Vector3(st.box[0], st.box[1], st.box[2]));
+    box.expandByPoint(new THREE.Vector3(st.box[3], st.box[4], st.box[5]));
+  }
   box.expandByScalar(n.k + box.getSize(new THREE.Vector3()).length() * 0.02);
   const size = box.getSize(new THREE.Vector3());
   const cell = Math.max(size.x, size.y, size.z) / n.detail;
@@ -645,12 +650,14 @@ function smoothGeometry(n) {
   const vi = (i, j, k) => i + (nx + 1) * (j + (ny + 1) * k);
   // Blocks far away from the surface are filled with one value (much faster)
   const B = 4;
+  // Strokes bend the distance field, so stay a bit more careful there
+  const safety = n.strokes && n.strokes.length ? 1.8 : 1;
   for (let bk = 0; bk <= nz; bk += B) {
     for (let bj = 0; bj <= ny; bj += B) {
       for (let bi = 0; bi <= nx; bi += B) {
         const ie = Math.min(nx, bi + B - 1), je = Math.min(ny, bj + B - 1), ke = Math.min(nz, bk + B - 1);
         const dc = field([o.x + (bi + ie) / 2 * cell, o.y + (bj + je) / 2 * cell, o.z + (bk + ke) / 2 * cell])[0];
-        const far = Math.abs(dc) > cell * (Math.hypot(ie - bi, je - bj, ke - bk) / 2 + 2);
+        const far = Math.abs(dc) > cell * (Math.hypot(ie - bi, je - bj, ke - bk) / 2 + 2) * safety;
         for (let k = bk; k <= ke; k++) {
           for (let j = bj; j <= je; j++) {
             for (let i = bi; i <= ie; i++) vals[vi(i, j, k)] = far ? dc : field([o.x + i * cell, o.y + j * cell, o.z + k * cell])[0];
@@ -1649,7 +1656,7 @@ function nodeLabel(n) {
 }
 
 function baseLabel(n) {
-  if (n.type === 'smooth') return n.op === 'bevel' ? ['◰', 'Bevel'] : n.op === 'shell' ? ['◌', 'Shell'] : ['◍', 'Smooth'];
+  if (n.type === 'smooth') return n.op === 'bevel' ? ['◰', 'Bevel'] : n.op === 'shell' ? ['◌', 'Shell'] : n.sculpt ? ['✋', 'Sculpt'] : ['◍', 'Smooth'];
   if (n.type === 'subdivide') return ['◎', 'Subdivide ' + n.levels];
   if (n.type === 'deform') return ['⌒', 'Deform'];
   if (n.type === 'group') {
@@ -1812,8 +1819,7 @@ function firstWordOf(text) {
   const t = (ci < 0 ? text : text.slice(0, ci)).trim();
   return t ? Clay.kw(t.split(/\s+/)[0]) : '';
 }
-function blockRange(lineNo) {
-  const lines = codeEl.value.split('\n');
+function blockRange(lineNo, lines = codeEl.value.split('\n')) {
   if (!Clay.opensBlock(lines[lineNo - 1] || '')) return [lineNo, lineNo];
   let depth = 0;
   for (let i = lineNo - 1; i < lines.length; i++) {
@@ -1932,6 +1938,279 @@ canvas.addEventListener('pointerup', (e) => {
   const path = pickAt(e.clientX, e.clientY);
   select(path == null ? null : e.altKey ? path.split('/')[0] : path);
 });
+
+// ============================================================================
+// Sculpting: brush strokes on the model, saved as "stroke" lines in a sculpt block
+// ============================================================================
+
+let sculptOn = false;
+const brush = { type: 'draw', size: 35, strength: 50, mirror: false };
+let sculptStroke = null;
+let modelScale = 1;
+const brushRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.93, 1, 48),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }),
+);
+brushRing.renderOrder = 999;
+brushRing.visible = false;
+scene.add(brushRing);
+
+// Brush radius in world units: the slider is relative to the model's size
+const brushRadius = () => modelScale * 0.01 * Math.pow(40, brush.size / 100);
+const round3 = (v) => String(Math.round(v * 1000) / 1000);
+const worldScale = (o) => { const s = new THREE.Vector3(); o.getWorldScale(s); return Math.max(1e-6, (Math.abs(s.x) + Math.abs(s.y) + Math.abs(s.z)) / 3); };
+
+function measureModel() {
+  const box = new THREE.Box3().setFromObject(modelRoot);
+  modelScale = box.isEmpty() ? 2 : Math.max(0.2, box.getSize(new THREE.Vector3()).length());
+}
+
+function setSculpt(on) {
+  sculptOn = on;
+  $('btn-sculpt').classList.toggle('on', on);
+  $('sculpt-panel').hidden = !on;
+  brushRing.visible = false;
+  canvas.classList.toggle('sculpting', on);
+  if (on) {
+    if (tool !== 'select') setTool('select');
+    select(null);
+    measureModel();
+    updateBrushLabels();
+  }
+}
+
+function updateBrushLabels() {
+  $('brush-size-val').textContent = round3(brushRadius());
+  $('brush-strength-val').textContent = brush.strength + '%';
+  document.querySelectorAll('#brush-seg button').forEach((b) => b.classList.toggle('on', b.dataset.brush === brush.type));
+}
+
+// What the brush touches: the hit point, its normal and the part (with its line in the code)
+function sculptHit(x, y, only = null) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(only ? [only] : modelRoot.children, true);
+  for (const hit of hits) {
+    let visible = true;
+    for (let a = hit.object; a; a = a.parent) if (!a.visible) visible = false;
+    if (!visible || !hit.face) continue;
+    let obj = hit.object;
+    if (obj.userData.pickAs != null && objByPath.get(obj.userData.pickAs)) obj = objByPath.get(obj.userData.pickAs);
+    while (obj && !obj.userData.node) obj = obj.parent;
+    if (!obj) continue;
+    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+    if (normal.dot(raycaster.ray.direction) > 0) normal.negate();
+    return { point: hit.point.clone(), normal, obj, node: obj.userData.node };
+  }
+  return null;
+}
+
+function placeRing(hit) {
+  if (!hit) { brushRing.visible = false; return; }
+  brushRing.visible = true;
+  brushRing.position.copy(hit.point).addScaledVector(hit.normal, modelScale * 0.002);
+  brushRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.normal);
+  brushRing.scale.setScalar(brushRadius());
+  brushRing.material.color.set(brush.type === 'carve' ? 0x7fb6ff : brush.type === 'grab' ? 0xffcf6b : 0xffffff);
+}
+
+// A live preview while dragging (the real result comes from the code after letting go)
+function startPreview(obj) {
+  const meshes = [];
+  obj.traverse((m) => {
+    if (!m.isMesh || m.isInstancedMesh || !m.geometry.attributes.position) return;
+    m.geometry = m.geometry.clone();
+    m.userData.cached = false;
+    if (!m.geometry.attributes.normal) m.geometry.computeVertexNormals();
+    meshes.push({
+      mesh: m,
+      base: m.geometry.attributes.position.array.slice(),
+      nor: m.geometry.attributes.normal.array.slice(),
+      weight: new Float32Array(m.geometry.attributes.position.count),
+      scale: worldScale(m),
+    });
+  });
+  return meshes;
+}
+
+function previewDab(st, point) {
+  const sign = st.type === 'carve' ? -1 : 1;
+  for (const pm of st.preview) {
+    const c = pm.mesh.worldToLocal(point.clone());
+    const r = st.r / pm.scale;
+    const amount = st.s / pm.scale;
+    const pos = pm.mesh.geometry.attributes.position.array;
+    for (let i = 0; i < pos.length; i += 3) {
+      const dx = pm.base[i] - c.x, dy = pm.base[i + 1] - c.y, dz = pm.base[i + 2] - c.z;
+      if (Math.abs(dx) > r || Math.abs(dy) > r || Math.abs(dz) > r) continue;
+      const t = Math.sqrt(dx * dx + dy * dy + dz * dz) / r;
+      if (t >= 1) continue;
+      const w = (1 - t * t) * (1 - t * t);
+      const v = i / 3;
+      if (w <= pm.weight[v]) continue;
+      const add = (w - pm.weight[v]) * amount * sign;
+      pm.weight[v] = w;
+      pos[i] += pm.nor[i] * add; pos[i + 1] += pm.nor[i + 1] * add; pos[i + 2] += pm.nor[i + 2] * add;
+    }
+    pm.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
+function previewGrab(st, delta) {
+  for (const pm of st.preview) {
+    const c = pm.mesh.worldToLocal(st.start.clone());
+    const d = pm.mesh.worldToLocal(st.start.clone().add(delta)).sub(c);
+    const r = st.r / pm.scale;
+    const pos = pm.mesh.geometry.attributes.position.array;
+    for (let i = 0; i < pos.length; i += 3) {
+      const dx = pm.base[i] - c.x, dy = pm.base[i + 1] - c.y, dz = pm.base[i + 2] - c.z;
+      const t = Math.sqrt(dx * dx + dy * dy + dz * dz) / r;
+      const w = t >= 1 ? 0 : (1 - t * t) * (1 - t * t);
+      pos[i] = pm.base[i] + d.x * w; pos[i + 1] = pm.base[i + 1] + d.y * w; pos[i + 2] = pm.base[i + 2] + d.z * w;
+    }
+    pm.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
+function beginStroke(e, hit) {
+  const n = hit.node;
+  if (lastError) { flash('Fix the error in the code first.'); return false; }
+  if ((lineUses.get(n.line) || 0) > 1) {
+    flash('This part is made several times from one line (repeat, array, define). Sculpting works on parts written once.');
+    return false;
+  }
+  const isSculpt = n.type === 'smooth' && n.sculpt;
+  // Strokes are saved in the coordinates of the sculpt block
+  const frame = isSculpt ? hit.obj : (hit.obj.parent || modelRoot);
+  let type = brush.type;
+  if (e.shiftKey && type === 'draw') type = 'carve';
+  else if (e.shiftKey && type === 'carve') type = 'draw';
+  const r = brushRadius();
+  const st = {
+    type, r, node: n, isSculpt, frame, obj: hit.obj,
+    s: (type === 'draw' || type === 'carve') ? r * 0.6 * (brush.strength / 100) : brush.strength / 100,
+    points: [hit.point.clone()], normal: hit.normal.clone(), start: hit.point.clone(), delta: new THREE.Vector3(),
+    preview: startPreview(hit.obj),
+  };
+  st.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), hit.point);
+  if (type === 'draw' || type === 'carve') previewDab(st, hit.point);
+  sculptStroke = st;
+  return true;
+}
+
+function moveStroke(x, y) {
+  const st = sculptStroke;
+  if (st.type === 'grab') {
+    const rect = canvas.getBoundingClientRect();
+    pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(pointer, camera);
+    const p = raycaster.ray.intersectPlane(st.plane, new THREE.Vector3());
+    if (!p) return;
+    st.delta.copy(p).sub(st.start);
+    previewGrab(st, st.delta);
+    brushRing.position.copy(p);
+    return;
+  }
+  const hit = sculptHit(x, y, st.obj);
+  placeRing(hit);
+  if (!hit) return;
+  if (hit.point.distanceTo(st.points[st.points.length - 1]) < st.r * 0.35) return;
+  st.points.push(hit.point.clone());
+  if (st.type === 'draw' || st.type === 'carve') previewDab(st, hit.point);
+}
+
+// The stroke as Clay lines (twice with mirror)
+function strokeLines(st, mirror = brush.mirror) {
+  const inv = new THREE.Matrix4().copy(st.frame.matrixWorld).invert();
+  const fs = worldScale(st.frame);
+  const r = st.r / fs;
+  const local = st.points.map((p) => p.clone().applyMatrix4(inv));
+  const make = (flip) => {
+    const fx = (v) => (flip ? -v : v);
+    const pts = local.map((p) => `${round3(fx(p.x))} ${round3(p.y)} ${round3(p.z)}`).join('  ');
+    if (st.type === 'grab') {
+      const d = st.start.clone().add(st.delta).applyMatrix4(inv).sub(local[0]);
+      return `stroke grab ${round3(r)} by ${round3(fx(d.x))} ${round3(d.y)} ${round3(d.z)} at ${pts.split('  ')[0]}`;
+    }
+    if (st.type === 'flatten') {
+      const nl = st.normal.clone().transformDirection(inv).normalize();
+      return `stroke flatten ${round3(r)} ${round3(st.s)} normal ${round3(fx(nl.x))} ${round3(nl.y)} ${round3(nl.z)} at ${pts}`;
+    }
+    const s = st.type === 'draw' || st.type === 'carve' ? st.s / fs : st.s;
+    return `stroke ${st.type} ${round3(r)} ${round3(s)} at ${pts}`;
+  };
+  const out = [make(false)];
+  const onAxis = local.every((p) => Math.abs(p.x) < r * 0.3);
+  if (mirror && !onAxis) out.push(make(true));
+  return out;
+}
+
+// The code with the stroke lines added: into the sculpt block, or a new sculpt block around the part
+function codeWithStroke(code, node, isSculpt, lines) {
+  const all = code.split('\n');
+  const [from, to] = blockRange(node.line, all);
+  const indent = (all[from - 1].match(/^\s*/) || [''])[0];
+  let repl;
+  if (isSculpt) {
+    repl = [...lines.map((l) => indent + '  ' + l), all[to - 1]];
+    all.splice(to - 1, 1, ...repl);
+  } else {
+    const body = all.slice(from - 1, to).map((l) => (l.trim() ? '  ' + l : l));
+    const name = node.label ? ` name "${node.label}"` : '';
+    if (name) body[0] = body[0].replace(/\s+name\s+("[^"]*"|\S+)/, '');
+    repl = [indent + 'sculpt' + name, ...body, ...lines.map((l) => indent + '  ' + l), indent + 'end'];
+    all.splice(from - 1, to - from + 1, ...repl);
+  }
+  return all.join('\n');
+}
+
+function endStroke() {
+  const st = sculptStroke;
+  sculptStroke = null;
+  if (st.type === 'grab' && st.delta.length() < st.r * 0.02) { rebuildNow(); return; }
+  const old = codeEl.value;
+  const next = codeWithStroke(old, st.node, st.isSculpt, strokeLines(st));
+  const [a, b, mid] = diffRange(old, next);
+  applyEdit(a, b, mid);
+  hideComplete();
+  canvas.focus({ preventScroll: true });
+  flash(`${st.type[0].toUpperCase() + st.type.slice(1)} stroke saved in the code`);
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!sculptOn || e.button !== 0 || e.altKey) return;
+  const hit = sculptHit(e.clientX, e.clientY);
+  if (!hit) return; // empty space: orbit as usual
+  canvas.focus({ preventScroll: true });
+  if (!beginStroke(e, hit)) return;
+  e.stopImmediatePropagation();
+  e.preventDefault();
+  canvas.setPointerCapture(e.pointerId);
+}, { capture: true });
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!sculptOn) return;
+  if (sculptStroke) { moveStroke(e.clientX, e.clientY); return; }
+  if (e.buttons) { brushRing.visible = false; return; }
+  placeRing(sculptHit(e.clientX, e.clientY));
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  if (!sculptStroke) return;
+  e.stopImmediatePropagation();
+  try { canvas.releasePointerCapture(e.pointerId); } catch {}
+  endStroke();
+  placeRing(sculptHit(e.clientX, e.clientY));
+}, { capture: true });
+canvas.addEventListener('pointerleave', () => { if (!sculptStroke) brushRing.visible = false; });
+
+$('btn-sculpt').addEventListener('click', () => setSculpt(!sculptOn));
+$('sculpt-close').addEventListener('click', () => setSculpt(false));
+document.querySelectorAll('#brush-seg button').forEach((b) => b.addEventListener('click', () => { brush.type = b.dataset.brush; updateBrushLabels(); }));
+$('brush-size').addEventListener('input', (e) => { brush.size = Number(e.target.value); updateBrushLabels(); });
+$('brush-strength').addEventListener('input', (e) => { brush.strength = Number(e.target.value); updateBrushLabels(); });
+$('brush-mirror').addEventListener('change', (e) => { brush.mirror = e.target.checked; });
 
 // ============================================================================
 // Outliner (scene) and properties
@@ -2763,6 +3042,14 @@ window.addEventListener('keydown', (e) => {
   else if (e.shiftKey && k === 'd') duplicateSelected();
   else if (e.altKey && k === 'h') showAll();
   else if (e.shiftKey || e.altKey) handled = false;
+  else if (k === 'b') setSculpt(!sculptOn);
+  else if (sculptOn && (k === '[' || k === ']')) {
+    brush.size = Math.max(0, Math.min(100, brush.size + (k === ']' ? 6 : -6)));
+    $('brush-size').value = brush.size;
+    updateBrushLabels();
+    placeRing(sculptHit(lastMouse.x, lastMouse.y));
+  }
+  else if (sculptOn && k === 'escape') setSculpt(false);
   else if (k === 'g') setTool('translate');
   else if (k === 'r') setTool('rotate');
   else if (k === 's') setTool('scale');
@@ -3240,6 +3527,67 @@ function diffRange(a, b) {
   return [p, a.length - q, b.slice(p, b.length - q)];
 }
 
+// sculpt (MCP): one brush stroke on a named part, in world coordinates
+function agentSculpt(sc, p) {
+  const type = { draw: 'draw', carve: 'carve', smooth: 'smooth', flatten: 'flatten', grab: 'grab' }[String(p.brush || 'draw').toLowerCase()];
+  if (!type) throw new Error('brush can be draw, carve, smooth, flatten or grab.');
+  const want = String(p.part || '').toLowerCase();
+  if (!want) throw new Error('"part" is missing: the name of the part to sculpt (give it one with  name "…" ).');
+  let obj = null;
+  const names = new Set();
+  for (const o of objByPath.values()) {
+    const n = o.userData.node;
+    if (!n || !n.label) continue;
+    names.add(n.label);
+    if (!obj && String(n.label).toLowerCase() === want) obj = o;
+  }
+  if (!obj) throw new Error(`Nothing named "${p.part}" in scene "${sc.title}". ${names.size ? 'Names: ' + [...names].slice(0, 40).join(', ') : 'Give the part a name first.'}`);
+  const node = obj.userData.node;
+  if ((lineUses.get(node.line) || 0) > 1) throw new Error(`"${p.part}" is made several times from line ${node.line} (repeat, array, define). Sculpting works on parts written once.`);
+  const raw = Array.isArray(p.points) ? p.points : [];
+  const pts = (Array.isArray(raw[0]) ? raw : [raw]).filter((q) => Array.isArray(q) && q.length === 3).map((q) => new THREE.Vector3(...q.map(Number)));
+  if (!pts.length) throw new Error('"points" is missing: one or more world points [x, y, z] on the surface, e.g. [[0, 1.8, 0.9], [0.3, 1.8, 0.9]].');
+  const isSculpt = node.type === 'smooth' && node.sculpt;
+  // Points snap onto the surface (so rough positions are fine)
+  if (p.snap !== false) {
+    const parent = obj.parent || modelRoot;
+    const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
+    const f = (q) => Clay.geom.sdfNode(node, q);
+    pts.forEach((w) => {
+      let q = w.clone().applyMatrix4(inv).toArray();
+      for (let i = 0; i < 8; i++) {
+        const d = f(q), e = 1e-3;
+        const g = [f([q[0] + e, q[1], q[2]]) - d, f([q[0], q[1] + e, q[2]]) - d, f([q[0], q[1], q[2] + e]) - d];
+        const l = Math.hypot(...g) || 1;
+        q = [q[0] - (g[0] / l) * d, q[1] - (g[1] / l) * d, q[2] - (g[2] / l) * d];
+        if (Math.abs(d) < 1e-4) break;
+      }
+      w.fromArray(q).applyMatrix4(parent.matrixWorld);
+    });
+  }
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.isEmpty() ? 1 : box.getSize(new THREE.Vector3()).length();
+  const radius = Number(p.radius) > 0 ? Number(p.radius) : size * 0.08;
+  const strength = p.strength != null ? Number(p.strength) : null;
+  const st = {
+    type, r: radius, node, isSculpt, frame: isSculpt ? obj : (obj.parent || modelRoot),
+    s: type === 'draw' || type === 'carve' ? (strength ?? radius * 0.3) : Math.max(0, Math.min(1, strength ?? 0.5)),
+    points: pts, start: pts[0].clone(), delta: new THREE.Vector3(...(Array.isArray(p.by) ? p.by.map(Number) : [0, 0, 0])),
+    normal: new THREE.Vector3(...(Array.isArray(p.normal) ? p.normal.map(Number) : [0, 1, 0])).normalize(),
+  };
+  if (type === 'grab' && st.delta.length() === 0) throw new Error('A grab needs "by": how far to pull, e.g. [0, 0.3, 0].');
+  if (type === 'flatten' && !Array.isArray(p.normal)) {
+    // The plane faces away from the part at the first point
+    const c = box.getCenter(new THREE.Vector3());
+    st.normal.copy(pts[0]).sub(c).normalize();
+  }
+  const old = codeOf(sc);
+  const next = codeWithStroke(old, node, isSculpt, strokeLines(st, !!p.mirror));
+  const [a, b, mid] = diffRange(old, next);
+  claudeActivity(`sculpts "${node.label}" (${type})`, '✋');
+  return { ...changeResult(sc, agentChange(sc, a, b, mid)), brush: type, radius: Number(radius.toFixed(3)) };
+}
+
 // set_texture: writes "texture …" into the lines of named parts (or given lines)
 function textureEdit(sc, p) {
   const old = codeOf(sc);
@@ -3348,6 +3696,13 @@ async function mcpCall(method, p = {}) {
       const line = old.slice(0, a).split('\n').length;
       claudeActivity(`changes ${edits.length > 1 ? edits.length + ' places from line ' : 'line '}${line}${where(sc)}`, '✎');
       return changeResult(sc, agentChange(sc, a, b, mid));
+    }
+    case 'sculpt': {
+      const sc = sceneFor(p);
+      if (sc !== activeScene) throw new Error(`Sculpting works in the open scene. Call open_scene "${sc.title}" first.`);
+      await waitForBuild(buildWanted, 30000);
+      if (lastError) throw new Error(`Scene "${sc.title}" has an error in line ${lastError.line}: ${lastError.message} Fix it first.`);
+      return agentSculpt(sc, p);
     }
     case 'textures':
       return { textures: Clay.TEXTURE_LIST.map(([name, looks, size, color2]) => ({ name, looks, size, color2 })) };
