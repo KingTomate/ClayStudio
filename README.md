@@ -53,6 +53,13 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
+**Textures (1.0.6):**
+- `texture brick 0.5` – 24 ready-made patterns: wood, planks, bark, marble, stone, brick, tiles, roof, checker, stripes, dots, grid, hex, scales, noise, concrete, sand, grass, brushed, rust, carbon, fabric, leather, camo
+- Works on every shape (also smooth, cut and loft shapes) with no UV setup; tinted by the color, with optional tile size and second color
+- Picture files work too: `texture "C:/textures/wood.jpg" 2`
+- Textures are kept when exporting GLB
+- For AI agents: `list_textures` and `set_texture` (give named parts a texture in one call)
+
 **Precise and safe (1.0.5):**
 - **`on` measures the real surface** of lofts, gems, text and flat straps – lights land exactly on a car body. If a part can't be placed exactly, the status bar shows a warning with the line and the distance
 - **`aim out along 1 0 0`** chooses which way a part's x axis points; without it there is one fixed rule
@@ -87,7 +94,7 @@ Claude can use ClayStudio directly: write code, read errors, **look at the model
 
 The button runs `claude mcp add` for you and checks the result with `claude mcp get claystudio`.
 
-Tools for Claude: `language_reference`, `get_code`, `set_code`, `edit_code` (also several edits at once), `wait_build`, `screenshot` (views like `front34`/`rear34`, `hide`, `focus`, close-ups), `get_scene` (filter by name, line or area), `get_example`, `export_model`, `open_scene`, `close_scene`, `rename_scene`, `restore_backup`.
+Tools for Claude: `language_reference`, `get_code`, `set_code`, `edit_code` (also several edits at once), `wait_build`, `screenshot` (views like `front34`/`rear34`, `hide`, `focus`, close-ups), `get_scene` (filter by name, line or area), `get_example`, `export_model`, `open_scene`, `close_scene`, `rename_scene`, `restore_backup`, `list_textures`, `set_texture`.
 
 **Working side by side:** every Claude connection remembers its scene. Claude can change a scene in the background while you work in another tab – your tab is never switched. Every answer names the scene, the build number and how long the build took. Big models no longer time out: the code is saved at once and Claude can wait for the build with `wait_build`. Backups of replaced code are in `%APPDATA%\ClayStudio\backups`. In the Claude dialog you can turn off the "grow step by step" animation.
 Everything stays on your computer (connection via 127.0.0.1 with a secret key). If ClayStudio is closed, Claude starts it.

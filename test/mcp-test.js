@@ -56,6 +56,12 @@ const fake = http.createServer((req, res) => {
     }
     else if (method === 'screenshot') result = { ...status, images: (params.views || ['iso']).map((v) => ({ view: v, data: 'iVBORw0KGgo=' })) };
     else if (method === 'reference') result = '# Clay';
+    else if (method === 'textures') result = { textures: [{ name: 'brick', looks: 'brick wall', size: 1, color2: '#d8d2c8' }, { name: 'wood', looks: 'wood grain', size: 1, color2: null }] };
+    else if (method === 'set_texture') {
+      app.lastTexture = params;
+      app.build++;
+      result = { ...status, applied: true, build: app.build, pending: true, lines: [1] };
+    }
     else return res.end(JSON.stringify({ error: 'not needed' }));
     res.end(JSON.stringify({ result }));
   });
@@ -106,6 +112,14 @@ fake.listen(0, '127.0.0.1', async () => {
 
   const views = await rpc('tools/call', { name: 'screenshot', arguments: { views: ['front', 'top'] } });
   check('multiple views', views.result.content.filter((c) => c.type === 'image').length === 2, JSON.stringify(views));
+
+  console.log('Textures:');
+  const tl = await rpc('tools/call', { name: 'list_textures', arguments: {} });
+  check('list_textures shows names and usage', /brick: brick wall/.test(tl.result.content[0].text) && /texture NAME|texture brick/.test(tl.result.content[0].text), JSON.stringify(tl));
+  const st = await rpc('tools/call', { name: 'set_texture', arguments: { parts: ['wall'], texture: 'brick', size: 0.5, color2: 'white' } });
+  check('set_texture passes parts, size and color', !st.result.isError && app.lastTexture.parts[0] === 'wall' && app.lastTexture.size === 0.5 && app.lastTexture.color2 === 'white', JSON.stringify(st));
+  const st2 = await rpc('tools/call', { name: 'set_texture', arguments: { texture: 'brick' } });
+  check('set_texture needs parts or lines', st2.result.isError, JSON.stringify(st2));
 
   console.log('Scenes and builds:');
   check('new tools listed', ['wait_build', 'close_scene', 'rename_scene', 'restore_backup', 'list_scenes', 'open_scene'].every((n) => names.includes(n)), names.join());

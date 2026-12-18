@@ -90,9 +90,57 @@ color hsl(30, 80, 40)   // hue, saturation %, lightness %
 | `glass` | `glas` | Transparent glass |
 | `glow` | `leuchtend` | Glows by itself |
 
+### Textures
+
+`texture` puts a pattern on the surface – wood, bricks, marble, tiles, rust … It works on **every** shape (also `smooth`, `subtract`, `loft` and text) without any setup: the pattern is laid on from three sides and tinted with the shape's `color`.
+
+```clay
+box width 4 height 2.6 depth 3 at 0 1.3 0 color #b0482c texture brick 0.5   // brick wall: the pattern repeats every 0.5 units
+pyramid size 4.6 1.4 3.6 at 0 3.4 0 color #6a2a20 texture roof 0.6
+cylinder radius 0.4 height 0.9 at 3 0.45 0 color #8a5a30 texture wood
+plane size 20 color #4a8a30 texture grass
+cube at 0 0.5 4 color black texture checker 0.5 white                         // 3rd value = second color
+box size 1.2 0.6 0.6 color #707880 material metal texture rust
+```
+
+`texture NAME [tile size] [second color]`
+
+- **Tile size:** how big one repeat of the pattern is, in model units. Smaller = finer pattern. Each texture has a sensible default.
+- **Second color:** for mortar, grout, veins, rust spots, the other checker squares, stripes and dots. Without it, these parts are a lighter or darker shade of the color (brick, marble and rust have their own default).
+- `texture none` removes a texture; `texture` **alone** on a line applies to all following shapes, like `color`.
+- A picture works too: `texture "C:/textures/planks.jpg" 2` (its own colors are used; it is repeated every 2 units).
+- Textures also come along when you export **GLB** (as real pictures with UVs).
+
+| Texture | German | Looks like | Tile size |
+|---|---|---|---|
+| `wood` | `holz` | wood grain with rings | 1 |
+| `planks` | `bretter` | wooden boards with gaps (floors, decks, fences) | 2 |
+| `bark` | `rinde` | tree bark with deep cracks | 1 |
+| `marble` | `marmor` | marble with dark veins | 2 |
+| `stone` | `stein` | stone blocks / cobblestones | 1.5 |
+| `brick` | `ziegel` | brick wall with mortar | 1 |
+| `tiles` | `fliesen` | square tiles with dark grout (3rd value: grout color, e.g. white) | 1 |
+| `roof` | `dach` | roof tiles / shingles in overlapping rows | 1 |
+| `checker` | `schach` | checkerboard (second color: 3rd value) | 1 |
+| `stripes` | `streifen` | straight stripes | 1 |
+| `dots` | `punkte` | polka dots | 1 |
+| `grid` | `gitter` | thin grid lines | 1 |
+| `hex` | `waben` | hexagon tiles / honeycomb | 1 |
+| `scales` | `schuppen` | fish or dragon scales | 0.5 |
+| `noise` | `rauschen` | soft blotchy variation (makes anything look less plastic) | 2 |
+| `concrete` | `beton` | concrete / plaster with small pits | 2 |
+| `sand` | `sand` | sand with ripples | 2 |
+| `grass` | `gras` | grass / moss | 1 |
+| `brushed` | `gebürstet` | brushed metal | 1 |
+| `rust` | `rost` | rust patches (on metal, cars, ships) | 2 |
+| `carbon` | `karbon` | carbon fiber weave | 0.5 |
+| `fabric` | `stoff` | woven cloth | 0.4 |
+| `leather` | `leder` | leather grain | 0.5 |
+| `camo` | `tarnung` | camouflage blotches | 3 |
+
 ### For all following shapes
 
-If `color`, `material` or `opacity` stand **alone** on a line, they apply to every shape after it:
+If `color`, `material`, `opacity` or `texture` stand **alone** on a line, they apply to every shape after it:
 
 ```clay
 color blue

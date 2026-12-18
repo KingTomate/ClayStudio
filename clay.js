@@ -34,7 +34,7 @@
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
   const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'deform', 'loft', 'section',
     'scatter', 'along', 'bevel', 'shell', 'subdivide', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
-  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use'];
+  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'texture', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use'];
   const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
   // Property -> [min, max] values
@@ -42,7 +42,7 @@
     at: [3, 3], rotate: [1, 3], scale: [1, 3], size: [1, 3],
     radius: [1, 1], height: [1, 1], width: [1, 1], depth: [1, 1],
     tube: [1, 1], top: [1, 1], segments: [1, 1], round: [1, 1],
-    color: [1, 3], material: [1, 1], opacity: [1, 1],
+    color: [1, 3], material: [1, 1], opacity: [1, 1], texture: [1, 3],
     name: [1, 1], align: [1, 1], aim: [1, 3], on: [1, 1], offset: [1, 1],
     profile: [2, 2], facing: [1, 3], detail: [1, 1], caps: [0, 1], along: [3, 3], crease: [0, 1],
     bend: [1, 1], twist: [1, 1], taper: [1, 1],
@@ -51,8 +51,8 @@
   const WORD_PROPS = ['name', 'align', 'on'];
 
   const PLACE_PROPS = ['name', 'aim', 'on', 'offset', 'along'];
-  const COMMON_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'size', ...PLACE_PROPS];
-  const GROUP_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', ...PLACE_PROPS];
+  const COMMON_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'texture', 'size', ...PLACE_PROPS];
+  const GROUP_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'texture', ...PLACE_PROPS];
   const SHAPE_PROPS = {
     text: ['depth', 'round', 'align', 'facing'],
     lathe: ['segments'],
@@ -95,7 +95,7 @@
     'würfel': 'cube', wuerfel: 'cube', quader: 'box', kugel: 'sphere', zylinder: 'cylinder',
     kegel: 'cone', pyramide: 'pyramid', ring: 'torus', donut: 'torus', kapsel: 'capsule',
     ebene: 'plane', fläche: 'plane', flaeche: 'plane', edelstein: 'gem', kristall: 'gem',
-    farbe: 'color', colour: 'color', bei: 'at', position: 'at', drehe: 'rotate', drehung: 'rotate',
+    farbe: 'color', colour: 'color', textur: 'texture', muster: 'texture', bei: 'at', position: 'at', drehe: 'rotate', drehung: 'rotate',
     skaliere: 'scale', 'größe': 'size', groesse: 'size', 'höhe': 'height', hoehe: 'height',
     breite: 'width', tiefe: 'depth', dicke: 'tube', spitze: 'top', segmente: 'segments',
     deckkraft: 'opacity',
@@ -113,6 +113,44 @@
     'hülle': 'shell', huelle: 'shell', unterteile: 'subdivide', glätte: 'subdivide', glaette: 'subdivide',
     regler: 'param', parameter: 'param', nimm: 'use', benutze: 'use',
     auf: 'on', abstand: 'offset', flach: 'profile', zeigt: 'facing', detail: 'detail', deckel: 'caps',
+  };
+
+  // Ready-made surface patterns:  texture wood  ·  texture brick 0.5  ·  texture checker 1 white
+  // [name, what it looks like, tile size in units, default second color or null]
+  const TEXTURE_LIST = [
+    ['wood', 'wood grain with rings', 1, null],
+    ['planks', 'wooden boards with gaps (floors, decks, fences)', 2, null],
+    ['bark', 'tree bark with deep cracks', 1, null],
+    ['marble', 'marble with dark veins', 2, '#5a5a5a'],
+    ['stone', 'stone blocks / cobblestones', 1.5, null],
+    ['brick', 'brick wall with mortar', 1, '#d8d2c8'],
+    ['tiles', 'square tiles with dark grout (3rd value: grout color, e.g. white)', 1, null],
+    ['roof', 'roof tiles / shingles in overlapping rows', 1, null],
+    ['checker', 'checkerboard (second color: 3rd value)', 1, null],
+    ['stripes', 'straight stripes', 1, null],
+    ['dots', 'polka dots', 1, null],
+    ['grid', 'thin grid lines', 1, null],
+    ['hex', 'hexagon tiles / honeycomb', 1, null],
+    ['scales', 'fish or dragon scales', 0.5, null],
+    ['noise', 'soft blotchy variation (makes anything look less plastic)', 2, null],
+    ['concrete', 'concrete / plaster with small pits', 2, null],
+    ['sand', 'sand with ripples', 2, null],
+    ['grass', 'grass / moss', 1, null],
+    ['brushed', 'brushed metal', 1, null],
+    ['rust', 'rust patches (on metal, cars, ships)', 2, '#8a3b12'],
+    ['carbon', 'carbon fiber weave', 0.5, null],
+    ['fabric', 'woven cloth', 0.4, null],
+    ['leather', 'leather grain', 0.5, null],
+    ['camo', 'camouflage blotches', 3, null],
+  ];
+  const TEXTURES = TEXTURE_LIST.map((t) => t[0]);
+  const TEXTURE_ALIASES = {
+    holz: 'wood', bretter: 'planks', dielen: 'planks', rinde: 'bark', marmor: 'marble', stein: 'stone', steine: 'stone',
+    ziegel: 'brick', backstein: 'brick', bricks: 'brick', fliesen: 'tiles', dach: 'roof', dachziegel: 'roof', shingles: 'roof', rooftiles: 'roof', kacheln: 'tiles', tile: 'tiles', schach: 'checker',
+    karo: 'checker', checkers: 'checker', streifen: 'stripes', punkte: 'dots', gitter: 'grid', waben: 'hex', honeycomb: 'hex',
+    schuppen: 'scales', rauschen: 'noise', beton: 'concrete', putz: 'concrete', gras: 'grass', moos: 'grass', moss: 'grass',
+    'gebürstet': 'brushed', gebuerstet: 'brushed', rost: 'rust', karbon: 'carbon', carbonfaser: 'carbon', stoff: 'fabric',
+    cloth: 'fabric', leder: 'leather', tarnung: 'camo', camouflage: 'camo', plank: 'planks', boards: 'planks', cobble: 'stone',
   };
 
   const MATERIAL_ALIASES = {
@@ -900,7 +938,7 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
           continue;
         }
 
-        if (k === 'color' || k === 'material' || k === 'opacity') {
+        if (k === 'color' || k === 'material' || k === 'opacity' || k === 'texture') {
           body.push({ k: 'style', words, line });
           continue;
         }
@@ -955,6 +993,29 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
     const v = evalExpr(w, env);
     if (typeof v === 'string') return colorFromString(v);
     throw new ClayError('A color is a name (red), a code (#ff8800), rgb(255, 0, 0) or hsl(120).');
+  }
+
+  // texture NAME [tile size] [second color]   ·   texture none   ·   texture "C:/pictures/wood.jpg" 2
+  function resolveTexture(args, env) {
+    const raw = wordValue(args[0], env);
+    const l = raw.toLowerCase();
+    if (['none', 'off', 'keine', 'kein', 'aus'].includes(l)) {
+      if (args.length > 1) throw new ClayError('"texture none" takes no more values.');
+      return { name: 'none' };
+    }
+    const size = args.length > 1 ? num(evalExpr(args[1], env)) : null;
+    if (size !== null && !(size > 0)) throw new ClayError('The tile size after the texture name must be greater than 0, e.g.  texture brick 0.5');
+    if (/[./\\:]/.test(raw)) {
+      if (args.length > 2) throw new ClayError('A picture texture takes no second color.');
+      return { image: raw, size: size ?? 1 };
+    }
+    const name = TEXTURE_ALIASES[l] || l;
+    const info = TEXTURE_LIST.find((t) => t[0] === name);
+    if (!info) throw new ClayError(`There is no texture "${raw}". Available: ${TEXTURES.join(', ')}.${suggest(l, TEXTURES)}`);
+    const t = { name, size: size ?? info[2] };
+    if (args.length > 2) t.color2 = resolveColor([args[2]], env);
+    else if (info[3]) t.color2 = info[3];
+    return t;
   }
 
   function resolveMaterial(word, env) {
@@ -1684,6 +1745,7 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
 
       if (k === 'color') props.color = resolveColor(args, env);
       else if (k === 'material') props.material = resolveMaterial(args[0], env);
+      else if (k === 'texture') props.texture = resolveTexture(args, env);
       else if (WORD_PROPS.includes(k)) {
         props[k] = wordValue(args[0], env);
         if (k === 'align') {
@@ -1885,6 +1947,7 @@ end` },
     if (props.color) s.color = props.color;
     if (props.material) s.material = props.material;
     if (props.opacity) s.opacity = Math.max(0, Math.min(1, props.opacity[0]));
+    if (props.texture) s.texture = props.texture.name === 'none' ? null : props.texture;
     return s;
   }
 
@@ -1921,7 +1984,7 @@ end` },
       d.round = Math.min(d.round, Math.min(d.width, d.height, d.depth) / 2 - 1e-4);
     }
     if (d.segments != null) d.segments = Math.max(3, Math.min(128, Math.round(d.segments)));
-    return Object.assign({ type: 'shape', shape, dims: d, color: style.color, material: style.material, opacity: style.opacity, line },
+    return Object.assign({ type: 'shape', shape, dims: d, color: style.color, material: style.material, opacity: style.opacity, texture: style.texture || null, line },
       transformOf(props));
   }
 
@@ -2266,7 +2329,7 @@ end` },
           if (s.k === 'csg') {
             node.op = s.shape;
             // Color/material on the block itself paints the whole result the same
-            node.override = props.color || props.material || props.opacity ? styleOf(ctx.style, props) : null;
+            node.override = props.color || props.material || props.opacity || props.texture ? styleOf(ctx.style, props) : null;
           } else {
             node.axes = s.axes;
           }
@@ -2328,6 +2391,7 @@ end` },
           node.detail = props.detail ? Math.max(16, Math.min(200, Math.round(props.detail[0]))) : 72;
           node.material = style.material;
           node.opacity = style.opacity;
+          node.texture = style.texture || null;
           node.override = props.color ? style : null;
           place(node, props);
           execBlock(s.body, child(ctx, { style, out: node.children, mat: frameOf(ctx, node) }));
@@ -2590,7 +2654,7 @@ end` },
             const levels = amount === null ? 2 : Math.round(amount);
             if (levels < 1 || levels > 4) throw new ClayError('subdivide can be 1 to 4 (how often it smooths), e.g.  subdivide 2');
             node = Object.assign({ type: 'subdivide', levels, children: [], line: s.line }, transformOf(props));
-            node.override = props.color || props.material || props.opacity ? style : null;
+            node.override = props.color || props.material || props.opacity || props.texture ? style : null;
           } else {
             const a = amount === null ? 0.05 : amount;
             if (!(a > 0)) throw new ClayError(`The value after "${s.op}" must be greater than 0, e.g.  ${s.op} 0.05`);
@@ -2599,6 +2663,7 @@ end` },
             node.detail = props.detail ? Math.max(16, Math.min(200, Math.round(props.detail[0]))) : 80;
             node.material = style.material;
             node.opacity = style.opacity;
+            node.texture = style.texture || null;
             node.override = props.color ? style : null;
           }
           place(node, props);
@@ -2611,7 +2676,7 @@ end` },
     }
 
     const nodes = [];
-    execBlock(ast, { env: new Env(null), style: { color: '#d9cbb8', material: 'normal', opacity: 1 }, out: nodes, depth: 0, mat: Mat.identity() });
+    execBlock(ast, { env: new Env(null), style: { color: '#d9cbb8', material: 'normal', opacity: 1, texture: null }, out: nodes, depth: 0, mat: Mat.identity() });
     // Poses written after their joint
     if (state.poses.size) {
       const walk = (list) => list.forEach((n) => {
@@ -2668,7 +2733,7 @@ end` },
       if (prop === 'at' && findProp(info.words, 'on')) return false;
       const f = findProp(info.words, prop);
       if (!f) return true;
-      if (prop === 'color' || prop === 'material') return f.args.length > 0;
+      if (prop === 'color' || prop === 'material' || prop === 'texture') return f.args.length > 0;
       return f.args.every((a) => LITERAL.test(a));
     },
     get(lineText, prop) {
@@ -2696,7 +2761,7 @@ end` },
     run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS, autoClose, LIBRARY,
     // For the editor: distance fields for "smooth" blocks
     geom: { Mat, sdfNode, sminK, smoothField, loftRings, loftField, loftTriangles, color: () => fieldColor },
-    SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, FUNCS: Object.keys(FUNCS),
+    SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, TEXTURES, TEXTURE_LIST, FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
   };
 

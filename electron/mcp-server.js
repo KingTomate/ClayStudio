@@ -208,6 +208,45 @@ const TOOLS = [
     },
   },
   {
+    name: 'list_textures',
+    description: 'Lists the ready-made surface textures (wood, brick, marble, roof, rust, carbon …) with what they look like and their tile size. Use them in code as  texture NAME [tile size] [second color], e.g.  box … color #b0482c texture brick 0.5 – or give named parts a texture with set_texture.',
+    inputSchema: { type: 'object', properties: {} },
+    run: async () => {
+      const r = await call('textures');
+      const rows = r.textures.map((t) => `- ${t.name}: ${t.looks} (tile ${t.size}${t.color2 ? ', second color ' + t.color2 : ''})`);
+      return text([
+        'Textures (the pattern is tinted with the part\'s color; works on every shape, also smooth, subtract and loft):',
+        ...rows,
+        '',
+        'In code:  cube color #8a5a30 texture wood  ·  wall … texture brick 0.4  ·  floor … texture checker 1 white  ·  texture none',
+        '"texture …" alone on a line applies to all following shapes, like color. A picture file also works:  texture "C:/textures/wood.jpg" 2',
+        'Tile size = how big one repeat of the pattern is in model units. Check the result with screenshot center + radius (close-up).',
+      ].join('\n'));
+    },
+  },
+  {
+    name: 'set_texture',
+    description: 'Gives named parts (or lines) a texture without editing the code by hand: writes  texture NAME [size] [second color]  into their lines and rebuilds. Example: parts ["walls", "chimney"], texture "brick", size 0.5. texture "none" removes it. See list_textures for the names.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parts: { description: 'Name(s) of parts (from  name "..."  in the code).', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+        lines: { description: 'Line number(s) instead of names.', anyOf: [{ type: 'number' }, { type: 'array', items: { type: 'number' } }] },
+        texture: { type: 'string', description: 'Texture name (wood, planks, bark, marble, stone, brick, tiles, roof, checker, stripes, dots, grid, hex, scales, noise, concrete, sand, grass, brushed, rust, carbon, fabric, leather, camo), a picture path, or "none".' },
+        size: { type: 'number', description: 'Tile size in model units (how big one repeat is). Default depends on the texture.' },
+        color2: { type: 'string', description: 'Second color for mortar, grout, veins, rust, the other checker squares … (name or #hex).' },
+        screenshot: { type: 'boolean', description: 'Also return an image of the model. Default false.' },
+        scene: SCENE_PROP,
+      },
+      required: ['texture'],
+    },
+    run: async (a) => {
+      if (a.parts == null && a.lines == null) throw new Error('Give parts (names) or lines.');
+      const r = await afterChange(await sceneCall('set_texture', a, { parts: a.parts, lines: a.lines, texture: a.texture, size: a.size, color2: a.color2 }));
+      return withShot(r, a.screenshot);
+    },
+  },
+  {
     name: 'screenshot',
     description: 'Renders the model and returns images so you can check how it looks. Views: iso (3/4 view, default), front34 (3/4 from the front, low), rear34 (3/4 from behind), front, back, left, right, top, or current (the user\'s camera). Pass several views to see the model from all sides. To check small details (a face, a hand, a logo), zoom in with focus (names given with  name "..."  in the code) or with center + radius. hide leaves named parts (floor, stage) out of the picture.',
     inputSchema: {
@@ -388,6 +427,7 @@ const INSTRUCTIONS = [
   'The user watches you work live: changed lines light up and the model grows line by line.',
   'Your connection remembers its scene: after open_scene or set_code with scene, later tools work there even if the user opens another tab.',
   'edit_code takes several edits at once (one rebuild). Before set_code the old code is backed up (restore_backup).',
+  'Make surfaces look real with textures: add  texture brick / wood / planks / marble / stone / tiles / roof / rust / grass / concrete / carbon / fabric …  to a shape (tinted by its color, optional tile size and second color), or call set_texture for named parts. list_textures shows them all.',
 ].join(' ');
 
 // ---------------------------------------------------------------------------

@@ -16,6 +16,7 @@ import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
 import fontData from './fonts/droid_sans_bold.typeface.json';
 import { DOCS, FUNC_DOCS } from './docs.js';
+import { patternImages } from './textures.js';
 
 const Clay = window.Clay;
 const CLAY_EXAMPLES = window.CLAY_EXAMPLES;
@@ -213,8 +214,153 @@ function makeGeometry(n) {
 
 const materialCache = new Map();
 
-function makeMaterial(color, kind, opacity, doubleSide) {
-  const key = [color, kind, opacity, doubleSide].join('|');
+// --- Textures: patterns laid onto any shape from three sides (no UVs needed) -----
+
+const textureCache = new Map();
+const FLAT_DETAIL = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([128, 0, 0, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+})();
+
+function repeatTexture(t) {
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+function imageUrl(path) {
+  if (/^(https?|data|file|blob):/i.test(path)) return path;
+  return 'file:///' + path.replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+function textureMaps(t) {
+  const key = t.image ? 'img:' + t.image : t.name;
+  if (textureCache.has(key)) return textureCache.get(key);
+  let maps;
+  if (t.image) {
+    const tex = new THREE.TextureLoader().load(imageUrl(t.image), undefined, undefined, () => {
+      showWarningOnce(`The picture "${t.image}" for "texture" could not be loaded.`);
+    });
+    tex.colorSpace = THREE.SRGBColorSpace;
+    maps = { shade: repeatTexture(tex), detail: FLAT_DETAIL, mean: 1, image: true };
+  } else {
+    const p = patternImages(t.name);
+    if (!p) return null;
+    maps = { shade: repeatTexture(new THREE.CanvasTexture(p.shade)), detail: repeatTexture(new THREE.CanvasTexture(p.detail)), mean: p.mean, image: false };
+  }
+  textureCache.set(key, maps);
+  return maps;
+}
+
+let warnedOnce = new Set();
+function showWarningOnce(msg) {
+  if (warnedOnce.has(msg)) return;
+  warnedOnce.add(msg);
+  console.warn(msg);
+  lastWarnings = [...lastWarnings, { message: msg, line: null }];
+}
+
+const TRI_VERTEX_PARS = `
+varying vec3 vClayTriPos;
+varying vec3 vClayTriNormal;
+`;
+const TRI_VERTEX = `
+{
+  vec4 clayW = vec4( transformed, 1.0 );
+  vec3 clayN = objectNormal;
+  #ifdef USE_INSTANCING
+    clayW = instanceMatrix * clayW;
+    clayN = mat3( instanceMatrix ) * clayN;
+  #endif
+  vClayTriPos = ( modelMatrix * clayW ).xyz;
+  vClayTriNormal = normalize( mat3( modelMatrix ) * clayN );
+}
+`;
+const TRI_FRAGMENT_PARS = `
+varying vec3 vClayTriPos;
+varying vec3 vClayTriNormal;
+uniform sampler2D uClayShade;
+uniform sampler2D uClayDetail;
+uniform float uClayScale;
+uniform float uClayShadeMul;
+uniform float uClayImage;
+uniform vec3 uClayColor2;
+uniform float uClayUseColor2;
+uniform float uClayBump;
+vec4 clayTri( sampler2D t ) {
+  vec3 w = pow( abs( normalize( vClayTriNormal ) ), vec3( 4.0 ) );
+  w /= ( w.x + w.y + w.z );
+  vec3 p = vClayTriPos * uClayScale;
+  return texture2D( t, vec2( p.z, -p.y ) ) * w.x + texture2D( t, p.xz ) * w.y + texture2D( t, vec2( p.x, -p.y ) ) * w.z;
+}
+vec3 clayPerturb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir ) {
+  vec3 vSigmaX = normalize( dFdx( surf_pos.xyz ) );
+  vec3 vSigmaY = normalize( dFdy( surf_pos.xyz ) );
+  vec3 R1 = cross( vSigmaY, surf_norm );
+  vec3 R2 = cross( surf_norm, vSigmaX );
+  float fDet = dot( vSigmaX, R1 ) * faceDir;
+  vec3 vGrad = sign( fDet ) * ( dHdxy.x * R1 + dHdxy.y * R2 );
+  return normalize( abs( fDet ) * surf_norm - vGrad );
+}
+`;
+const TRI_MAP = `
+vec4 clayS = clayTri( uClayShade );
+vec4 clayD = clayTri( uClayDetail );
+if ( uClayImage > 0.5 ) {
+  diffuseColor.rgb = clayS.rgb;
+} else {
+  vec3 clayC2 = uClayUseColor2 > 0.5 ? uClayColor2 : diffuseColor.rgb;
+  diffuseColor.rgb = mix( diffuseColor.rgb, clayC2, clayD.g ) * clayS.r * uClayShadeMul;
+}
+float clayHeight = clayD.r;
+`;
+const TRI_NORMAL = `
+if ( uClayBump > 0.0 ) {
+  vec2 clayDH = vec2( dFdx( clayHeight ), dFdy( clayHeight ) ) * uClayBump;
+  normal = clayPerturb( - vViewPosition, normal, clayDH, faceDirection );
+}
+`;
+
+// How strong the bumps are per pattern
+const TEXTURE_BUMP = { wood: 0.6, planks: 1.2, bark: 2.5, marble: 0.2, stone: 2, brick: 2, tiles: 1.2, roof: 2, checker: 0, stripes: 0, dots: 0.3,
+  grid: 0.4, hex: 1.2, scales: 1.5, noise: 0.5, concrete: 1, sand: 0.8, grass: 1, brushed: 0.25, rust: 1.2, carbon: 0.6, fabric: 0.8,
+  leather: 1.2, camo: 0 };
+
+const textureUniforms = new WeakMap();
+
+function addTexture(m, t) {
+  const maps = textureMaps(t);
+  if (!maps) return;
+  const c2 = new THREE.Color(t.color2 || '#ffffff');
+  const uniforms = {
+    uClayShade: { value: maps.shade },
+    uClayDetail: { value: maps.detail },
+    uClayScale: { value: 1 / (t.size || 1) },
+    uClayShadeMul: { value: maps.image ? 1 : 2 / Math.max(0.3, Math.min(1.6, maps.mean)) },
+    uClayImage: { value: maps.image ? 1 : 0 },
+    uClayColor2: { value: c2 },
+    uClayUseColor2: { value: t.color2 ? 1 : 0 },
+    uClayBump: { value: maps.image ? 0 : (TEXTURE_BUMP[t.name] ?? 0.5) * 0.02 / (t.size || 1) },
+  };
+  m.userData.texture = t;
+  textureUniforms.set(m, uniforms);
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>' + TRI_VERTEX_PARS)
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>' + TRI_VERTEX);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>' + TRI_FRAGMENT_PARS)
+      .replace('#include <map_fragment>', '#include <map_fragment>' + TRI_MAP)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + TRI_NORMAL);
+  };
+  m.customProgramCacheKey = () => 'clay-texture';
+}
+
+function makeMaterial(color, kind, opacity, doubleSide, texture = null) {
+  const key = [color, kind, opacity, doubleSide, texture ? JSON.stringify(texture) : ''].join('|');
   if (materialCache.has(key)) return materialCache.get(key);
   const c = new THREE.Color(color);
   let m;
@@ -229,6 +375,7 @@ function makeMaterial(color, kind, opacity, doubleSide) {
   if (opacity < 1) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
   if (doubleSide) m.side = THREE.DoubleSide;
   m.name = `${kind}-${c.getHexString()}`;
+  if (texture) { addTexture(m, texture); m.name += '-' + (texture.name || 'picture'); }
   materialCache.set(key, m);
   return m;
 }
@@ -324,7 +471,7 @@ function toBrush(obj) {
       let r = 0, gr = 0, b = 0;
       for (let i = 0; i < c.length; i += 3) { r += c[i]; gr += c[i + 1]; b += c[i + 2]; }
       const n = Math.max(1, c.length / 3);
-      material = makeMaterial('#' + new THREE.Color(r / n, gr / n, b / n).getHexString(), material.userData.kind || 'normal', material.userData.opacity ?? 1, false);
+      material = makeMaterial('#' + new THREE.Color(r / n, gr / n, b / n).getHexString(), material.userData.kind || 'normal', material.userData.opacity ?? 1, false, material.userData.texture || null);
     }
     for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
     const b = new Brush(g, material);
@@ -348,7 +495,7 @@ function buildCsg(n) {
   let material = cached.materials.length === 1 ? cached.materials[0] : cached.materials;
   if (n.override) {
     const o = n.override;
-    material = makeMaterial(o.color, o.material, o.opacity, false);
+    material = makeMaterial(o.color, o.material, o.opacity, false, o.texture || null);
   }
   const mesh = setupMesh(new THREE.Mesh(cached.geometry, material));
   mesh.userData.cached = true;
@@ -605,20 +752,31 @@ function buildSmooth(n) {
   if (!geo) geo = smoothGeometry(n) || new THREE.BufferGeometry();
   smoothCache.next.set(key, geo);
   let material;
-  if (n.override) material = makeMaterial(n.override.color, n.override.material, n.override.opacity, false);
-  else material = makeVertexColorMaterial(n.material, n.opacity);
+  if (n.override) material = makeMaterial(n.override.color, n.override.material, n.override.opacity, false, n.override.texture || null);
+  else material = makeVertexColorMaterial(n.material, n.opacity, n.texture || firstTexture(n));
   const mesh = setupMesh(new THREE.Mesh(geo, material));
   mesh.userData.cached = true;
   mesh.name = 'smooth';
   return mesh;
 }
 
-function makeVertexColorMaterial(kind, opacity) {
-  const key = ['vc', kind, opacity].join('|');
+// A soft shape without its own texture takes the first texture of its parts
+function firstTexture(n) {
+  for (const c of n.children || []) {
+    if (c.texture) return c.texture;
+    const t = firstTexture(c);
+    if (t) return t;
+  }
+  return null;
+}
+
+function makeVertexColorMaterial(kind, opacity, texture = null) {
+  const key = ['vc', kind, opacity, texture ? JSON.stringify(texture) : ''].join('|');
   if (materialCache.has(key)) return materialCache.get(key);
   const m = makeMaterial('#ffffff', kind, opacity, false).clone();
   m.vertexColors = true;
   m.userData = { kind, opacity };
+  if (texture) addTexture(m, texture);
   if (kind === 'glow') m.emissive = new THREE.Color('#000000');
   m.name = `${kind}-smooth`;
   materialCache.set(key, m);
@@ -799,7 +957,7 @@ function buildSubdivide(n) {
   const group = new THREE.Group();
   for (const { geo, material } of cached) {
     const o = n.override;
-    const mesh = setupMesh(new THREE.Mesh(geo, o ? makeMaterial(o.color, o.material, o.opacity, false) : material));
+    const mesh = setupMesh(new THREE.Mesh(geo, o ? makeMaterial(o.color, o.material, o.opacity, false, o.texture || null) : material));
     mesh.userData.cached = true;
     group.add(mesh);
   }
@@ -909,7 +1067,7 @@ function buildNode(n, path) {
     }
   } else {
     const open = OPEN_SHAPES.has(n.shape) || (n.shape === 'loft' && !n.dims.caps);
-    obj = new THREE.Mesh(sharedGeometry(n), makeMaterial(n.color, n.material, n.opacity, open));
+    obj = new THREE.Mesh(sharedGeometry(n), makeMaterial(n.color, n.material, n.opacity, open, n.texture || null));
     obj.userData.cached = true;
     obj.name = n.shape;
     setupMesh(obj, n.material !== 'glow' && n.opacity > 0.3);
@@ -2178,6 +2336,98 @@ async function openClay() {
 const EXPORT_MIME = { stl: 'model/stl', obj: 'text/plain', glb: 'model/gltf-binary', png: 'image/png' };
 
 // Turns the model into the bytes of a file
+// --- Export: textures become real pictures with UVs (GLB) ---------------------------
+
+const bakedMaps = new Map();
+
+// One picture with the pattern already in the shape's colors (sRGB)
+function bakedMap(t, color, vertexColors) {
+  const key = JSON.stringify([t, color, vertexColors]);
+  if (bakedMaps.has(key)) return bakedMaps.get(key);
+  let tex;
+  if (t.image) {
+    tex = textureMaps(t).shade;
+  } else {
+    const p = patternImages(t.name);
+    const size = p.shade.width;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const shade = p.shade.getContext('2d').getImageData(0, 0, size, size).data;
+    const detail = p.detail.getContext('2d').getImageData(0, 0, size, size).data;
+    const out = ctx.createImageData(size, size);
+    const base = vertexColors ? new THREE.Color(1, 1, 1) : color.clone();
+    const second = t.color2 ? new THREE.Color(t.color2) : base;
+    const mul = 2 / Math.max(0.3, Math.min(1.6, p.mean));
+    const c = new THREE.Color();
+    for (let i = 0; i < out.data.length; i += 4) {
+      const m = vertexColors ? 0 : detail[i + 1] / 255;
+      const sh = (shade[i] / 255) * mul;
+      c.copy(base).lerp(second, m).multiplyScalar(sh);
+      const rgb = c.getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+      out.data[i] = Math.min(255, rgb.r * 255);
+      out.data[i + 1] = Math.min(255, rgb.g * 255);
+      out.data[i + 2] = Math.min(255, rgb.b * 255);
+      out.data[i + 3] = 255;
+    }
+    ctx.putImageData(out, 0, 0);
+    tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  }
+  bakedMaps.set(key, tex);
+  return tex;
+}
+
+function exportMaterial(m) {
+  const t = m.userData.texture;
+  if (!t || !textureUniforms.has(m)) return m;
+  const out = m.clone();
+  out.userData = {};
+  out.map = bakedMap(t, m.color, m.vertexColors);
+  if (!m.vertexColors || t.image) out.color = new THREE.Color(1, 1, 1);
+  return out;
+}
+
+// Copies the tree and lays the patterns flat from three sides, like the 3D view does
+function withBakedTextures(root) {
+  const copy = root.clone();
+  copy.updateMatrixWorld(true);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  copy.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (!mats.some((m) => m.userData.texture && textureUniforms.has(m))) return;
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const pos = g.attributes.position;
+    const uv = new Float32Array(pos.count * 2);
+    const scaleOf = (vertex) => {
+      let mi = 0;
+      for (const gr of g.groups) if (vertex >= gr.start && vertex < gr.start + gr.count) { mi = gr.materialIndex; break; }
+      const t = (mats[mi] || mats[0]).userData.texture;
+      return t ? 1 / (t.size || 1) : 1;
+    };
+    for (let i = 0; i + 2 < pos.count; i += 3) {
+      a.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      b.fromBufferAttribute(pos, i + 1).applyMatrix4(o.matrixWorld);
+      c.fromBufferAttribute(pos, i + 2).applyMatrix4(o.matrixWorld);
+      n.subVectors(c, b).cross(a.clone().sub(b));
+      const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+      const k = scaleOf(i);
+      [a, b, c].forEach((p, j) => {
+        let u, v;
+        if (ax >= ay && ax >= az) { u = p.z; v = -p.y; } else if (ay >= az) { u = p.x; v = p.z; } else { u = p.x; v = -p.y; }
+        uv[(i + j) * 2] = u * k;
+        uv[(i + j) * 2 + 1] = 1 - v * k;
+      });
+    }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    o.geometry = g;
+    o.material = Array.isArray(o.material) ? mats.map(exportMaterial) : exportMaterial(o.material);
+  });
+  return copy;
+}
+
 async function exportBytes(kind) {
   finishReveal();
   if (!EXPORT_MIME[kind]) throw new Error('Unknown format: ' + kind);
@@ -2199,7 +2449,7 @@ async function exportBytes(kind) {
       return new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
     }
     if (kind === 'obj') return new TextEncoder().encode(new OBJExporter().parse(modelRoot));
-    if (kind === 'glb') return new Uint8Array(await new GLTFExporter().parseAsync(modelRoot, { binary: true }));
+    if (kind === 'glb') return new Uint8Array(await new GLTFExporter().parseAsync(withBakedTextures(modelRoot), { binary: true }));
     // PNG without selection box and gizmo
     const helper = gizmo.getHelper();
     const hv = helper.visible;
@@ -2990,6 +3240,53 @@ function diffRange(a, b) {
   return [p, a.length - q, b.slice(p, b.length - q)];
 }
 
+// set_texture: writes "texture …" into the lines of named parts (or given lines)
+function textureEdit(sc, p) {
+  const old = codeOf(sc);
+  let result;
+  try { result = Clay.run(old, { library: userLibrary }); } catch (e) {
+    throw new Error(`Scene "${sc.title}" has an error${e.line ? ' in line ' + e.line : ''}: ${e.message} Fix it first.`);
+  }
+  const lines = new Set([].concat(p.lines ?? p.line ?? []).map(Number).filter((n) => n > 0));
+  const names = [].concat(p.parts ?? p.part ?? []).map((x) => String(x).toLowerCase());
+  const all = [];
+  const walk = (list) => list.forEach((n) => { if (n.label) all.push(n); if (n.children) walk(n.children); });
+  walk(result.nodes);
+  for (const want of names) {
+    const hits = all.filter((n) => String(n.label).toLowerCase() === want);
+    if (!hits.length) {
+      const known = [...new Set(all.map((n) => n.label))];
+      throw new Error(`Nothing named "${want}" in scene "${sc.title}". ${known.length ? 'Names: ' + known.slice(0, 40).join(', ') : 'No part has a name yet – give one with  name "…"  or use "lines".'}`);
+    }
+    hits.forEach((n) => lines.add(n.line));
+  }
+  if (!lines.size) throw new Error('Say which parts get the texture: "parts" (names) or "lines" (line numbers).');
+  let tex = String(p.texture ?? '').trim();
+  if (!tex) throw new Error('"texture" is missing, e.g. "brick". Call list_textures to see them all.');
+  let vals;
+  if (['none', 'off'].includes(tex.toLowerCase())) vals = null;
+  else {
+    const picture = /[./\\:]/.test(tex) && !/\s/.test(tex.replace(/^"|"$/g, '')) ? [`"${tex.replace(/^"|"$/g, '')}"`] : null;
+    vals = picture || tex.split(/\s+/);
+    if (p.size != null) vals = [vals[0], String(Number(p.size)), ...vals.slice(2)];
+    if (p.color2 != null) vals = [vals[0], vals[1] || String(Clay.TEXTURE_LIST.find((t) => t[0] === vals[0])?.[2] ?? 1), String(p.color2)];
+  }
+  const rows = old.split('\n');
+  for (const l of [...lines].sort((a, b) => a - b)) {
+    const text = rows[l - 1];
+    if (text == null) throw new Error(`Scene "${sc.title}" has no line ${l}.`);
+    if (!Clay.lineProp.editable(text, 'texture')) throw new Error(`The texture in line ${l} is computed – change it there with edit_code.`);
+    const next = Clay.lineProp.set(text, 'texture', vals);
+    if (next == null) throw new Error(`Line ${l} has no command that can take a texture.`);
+    rows[l - 1] = next;
+  }
+  const code = rows.join('\n');
+  try { Clay.run(code, { library: userLibrary }); } catch (e) {
+    throw new Error(`That doesn't work${e.line ? ' in line ' + e.line : ''}: ${e.message}`);
+  }
+  return { code, lines: [...lines].sort((a, b) => a - b) };
+}
+
 // A picture of a scene that is not open, without switching tabs
 async function backgroundShots(sc, p) {
   if (p.focus || p.hide || p.center) throw new Error(`Zooming and hiding parts only work in the open scene. Call open_scene "${sc.title}" first.`);
@@ -3051,6 +3348,16 @@ async function mcpCall(method, p = {}) {
       const line = old.slice(0, a).split('\n').length;
       claudeActivity(`changes ${edits.length > 1 ? edits.length + ' places from line ' : 'line '}${line}${where(sc)}`, '✎');
       return changeResult(sc, agentChange(sc, a, b, mid));
+    }
+    case 'textures':
+      return { textures: Clay.TEXTURE_LIST.map(([name, looks, size, color2]) => ({ name, looks, size, color2 })) };
+    case 'set_texture': {
+      const sc = sceneFor(p);
+      const old = codeOf(sc);
+      const { code, lines } = textureEdit(sc, p);
+      const [a, b, mid] = diffRange(old, code);
+      claudeActivity(`gives ${lines.length > 1 ? lines.length + ' parts' : 'line ' + lines[0]} the texture "${String(p.texture).split(/\s+/)[0]}"${where(sc)}`, '▦');
+      return { ...changeResult(sc, agentChange(sc, a, b, mid)), lines };
     }
     case 'wait_build': {
       const sc = sceneFor(p);
@@ -3386,6 +3693,7 @@ function completionWords(lineBefore, code) {
     if (src) add(partParams(src).map((p) => p.name), 'value');
   }
   if (prev === 'material') { add([...Clay.MATERIALS, ...Object.keys(Clay.MATERIAL_ALIASES)], 'mat'); return words; }
+  if (prev === 'texture' || prev === 'textur' || prev === 'muster') { add([...Clay.TEXTURES, 'none'], 'mat'); return words; }
   if (prev === 'color') { add(CSS_COLORS, 'color'); add(Object.keys(Clay.COLOR_ALIASES), 'color'); }
   if (prev === 'on') { add([...names].map((n) => `"${n}"`), 'name'); return words; }
   if (firstWord) {

@@ -380,5 +380,34 @@ check('wheel with tread, style and brake', () => {
   assert(Clay.run('use wheel style "disc"').shapes > 0, 'disc');
 });
 
+console.log('Textures (1.0.6):');
+check('texture on a shape', () => {
+  const n = Clay.run('cube texture brick 0.5').nodes[0];
+  assert(n.texture.name === 'brick' && n.texture.size === 0.5 && n.texture.color2, JSON.stringify(n.texture));
+});
+check('texture alone applies to the following shapes, none ends it', () => {
+  const r = Clay.run('texture holz\ncube\nsphere\ntexture none\ncylinder');
+  assert(r.nodes[0].texture.name === 'wood' && r.nodes[1].texture.name === 'wood' && r.nodes[2].texture === null, JSON.stringify(r.nodes.map((n) => n.texture)));
+});
+check('texture with second color', () => {
+  const t = Clay.run('let bg = #ffffff\ncube texture checker 1 bg').nodes[0].texture;
+  assert(t.color2 === '#ffffff' && t.size === 1, JSON.stringify(t));
+});
+check('texture default size per pattern', () => assert(Clay.run('cube texture carbon').nodes[0].texture.size === 0.5));
+check('picture texture', () => {
+  const t = Clay.run('cube texture "C:/tex/wood.jpg" 2').nodes[0].texture;
+  assert(t.image === 'C:/tex/wood.jpg' && t.size === 2, JSON.stringify(t));
+});
+check('texture on smooth and subtract', () => {
+  const r = Clay.run('smooth 0.1 texture stone\n  sphere\nend\nsubtract\n  cube texture brick\n  sphere\nend');
+  assert(r.nodes[0].texture.name === 'stone' && r.nodes[1].children[0].texture.name === 'brick', 'missing');
+});
+check('unknown texture', () => expectError('cube texture woood', 1, 'Did you mean "wood"'));
+check('tile size must be positive', () => expectError('cube texture brick 0', 1, 'greater than 0'));
+check('texture can be changed in a line', () => {
+  assert(Clay.lineProp.editable('cube texture brick 0.5', 'texture'), 'not editable');
+  assert(Clay.lineProp.set('cube texture brick 0.5', 'texture', ['wood']) === 'cube texture wood', 'set');
+});
+
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');
 process.exit(failed ? 1 : 0);
