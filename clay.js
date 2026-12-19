@@ -34,7 +34,7 @@
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
   const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'sculpt', 'deform', 'loft', 'section',
     'sculta', 'scatter', 'along', 'bevel', 'shell', 'subdivide', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
-  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'texture', 'stroke', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use'];
+  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'texture', 'stroke', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use', 'limb'];
   const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
   // Property -> [min, max] values
@@ -105,7 +105,7 @@
     drehform: 'lathe', vase: 'lathe', profil: 'extrude', rohr: 'pipe', schlauch: 'pipe', punkt: 'point',
     vereine: 'union', plus: 'union', abziehen: 'subtract', minus: 'subtract', schneide: 'intersect',
     schnitt: 'intersect', spiegle: 'mirror', spiegel: 'mirror', spiegeln: 'mirror',
-    reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step',
+    reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step', glied: 'limb',
     gelenk: 'joint', weich: 'smooth', formen: 'sculpt', modellieren: 'sculpt', strich: 'stroke', pinsel: 'stroke', verformen: 'deform', verforme: 'deform', biege: 'bend', biegen: 'bend',
     verdrehe: 'twist', verdrehen: 'twist', verjüngen: 'taper', verjuengen: 'taper', spitz: 'taper',
     querschnitt: 'section', rechteck: 'rect', ausrichtung: 'align', ziel: 'aim', richtung: 'aim',
@@ -936,6 +936,11 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
           }
           const blk = parseBlock(['end'], line, 'define');
           body.push({ k: 'define', name, params, body: blk.body, line });
+          continue;
+        }
+
+        if (k === 'limb') {
+          body.push({ k: 'limb', words: words.slice(1), line });
           continue;
         }
 
@@ -1935,94 +1940,68 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
   // ---------------------------------------------------------------------------
 
   const LIBRARY = {
-    dragon: { doc: 'Dragon with wings, horns, spikes and a long tail, facing +z (about 4 long). skin, belly, wing, horn and eye are colors; wings = how far the wings are raised (0 = flat, 90 = straight up). Joints for pose: front_l, front_r, fknee_l, fknee_r, hind_l, hind_r, hknee_l, hknee_r', src: `
-define dragon size=1 skin="#2f7d3a" belly="#d8c27a" wing="#8a2b2b" horn="ivory" eye="gold" wings=45
+    dragon: { doc: 'Realistic dragon with scaly skin, wings, curved horns, teeth, claws and a long tail, facing +z (about 5 long, 3 high). Colors: skin, belly, wing, horn, eye; wings = how far the wings are raised (0 = flat, 90 = straight up)', src: `
+define dragon size=1 skin="#2f5e34" belly="#c9b27a" wing="#6e2424" horn="#e8dcc0" eye="#ffb400" wings=45
   group scale size
-    // Body, neck, head, tail and legs blend into one
-    smooth 0.12 detail 96
-      sphere radius 0.6 at 0 1.25 0.3 scale 1 0.95 1.1 color skin name "chest"
-      sphere radius 0.55 at 0 1.2 -0.35 scale 1 0.9 1.25 color skin
-      sphere radius 0.45 at 0 1.0 0.1 scale 0.9 0.7 1.5 color belly
-      // neck: thick at the body, thin at the head, an S-curve
-      pipe radius 0.2 color skin
-        point 0 1.45 0.6 0.34
-        point 0 1.85 0.95 0.24
-        point 0 2.15 1.0 0.19
-        point 0 2.35 1.15 0.17
+    smooth 0.08 detail 160 texture scales 0.15
+      // body: ribcage, chest, hips, belly
+      sphere 1 at 0 1.18 0.2 scale 0.44 0.5 0.75 color skin
+      sphere 1 at 0 1.22 0.7 scale 0.4 0.5 0.4 color skin
+      sphere 1 at 0 1.16 -0.6 scale 0.42 0.42 0.45 color skin
+      sphere 1 at 0 0.86 0.15 scale 0.34 0.24 0.7 color belly
+      // neck and throat
+      limb from 0 1.4 0.85 to 0 1.9 1.25 to 0 2.35 1.42 to 0 2.52 1.62 radius 0.38 0.25 0.18 0.16 color skin
+      limb from 0 1.12 1.0 to 0 1.72 1.45 to 0 2.22 1.62 radius 0.22 0.15 0.11 color belly
+      // head: skull, brows, cheeks, snout, lower jaw
+      sphere 1 at 0 2.6 1.75 scale 0.22 0.2 0.26 color skin
+      mirror x
+        sphere 1 at 0.11 2.71 1.9 scale 0.07 0.05 0.13 color skin
+        sphere 1 at 0.13 2.5 1.78 scale 0.08 0.1 0.13 color skin
       end
-      pipe radius 0.1 color belly
-        point 0 1.3 0.85 0.24
-        point 0 1.75 1.1 0.16
-        point 0 2.08 1.15 0.12
-      end
-      // head
-      sphere radius 0.28 at 0 2.4 1.22 scale 1 0.85 1.1 color skin name "head"
-      box width 0.34 height 0.2 depth 0.6 round 0.09 at 0 2.34 1.6 color skin
-      box width 0.3 height 0.09 depth 0.5 round 0.04 at 0 2.2 1.52 rotate 8 0 0 color belly
-      sphere radius 0.08 at 0.12 2.48 1.4 color skin
-      sphere radius 0.08 at -0.12 2.48 1.4 color skin
-      // tail: gets thin, swings to the side
-      pipe radius 0.1 color skin
-        repeat 13 as i
-          let t = i / 12
-          point (sin(t * 220) * 0.6 * t) (1.1 - t * 0.9 + sin(t * 180) * 0.12) (-0.75 - t * 2.4) (0.38 * (1 - t) + 0.025)
-        end
-      end
-      // legs
-      repeat side in [-1, 1]
-        joint (if(side < 0, "front_l", "front_r")) at (side * 0.36) 1.1 0.5
-          capsule radius 0.15 height 0.6 at 0 -0.25 0 color skin
-          joint (if(side < 0, "fknee_l", "fknee_r")) at 0 -0.55 0
-            capsule radius 0.11 height 0.5 at 0 -0.22 0 color skin
-            sphere radius 0.15 at 0 -0.47 0.07 scale 1 0.45 1.35 color skin
-          end
-        end
-        joint (if(side < 0, "hind_l", "hind_r")) at (side * 0.42) 1.15 -0.45
-          sphere radius 0.3 at 0 -0.1 0.05 scale 0.75 1.1 1.1 color skin
-          capsule radius 0.17 height 0.6 at 0 -0.3 0.1 color skin
-          joint (if(side < 0, "hknee_l", "hknee_r")) at 0 -0.6 0.15
-            capsule radius 0.12 height 0.55 at 0 -0.22 -0.1 color skin
-            sphere radius 0.17 at 0 -0.52 0.02 scale 1 0.45 1.4 color skin
-          end
-        end
+      limb from 0 2.6 1.85 to 0 2.53 2.3 radius 0.16 0.095 color skin
+      limb from 0 2.42 1.72 to 0 2.38 2.22 radius 0.11 0.065 color belly
+      // tail: long, thin at the end, swings to the side
+      limb from 0 1.15 -0.95 to 0.12 0.9 -1.7 to 0.45 0.55 -2.4 to 0.85 0.35 -3.0 to 1.0 0.3 -3.5 radius 0.36 0.03 color skin
+      mirror x
+        // front leg: upper arm, forearm, foot
+        limb from 0.33 1.15 0.75 to 0.4 0.68 0.86 radius 0.19 0.13 color skin
+        limb from 0.4 0.68 0.86 to 0.38 0.14 0.8 radius 0.12 0.08 color skin
+        sphere 1 at 0.38 0.08 0.92 scale 0.12 0.08 0.18 color skin
+        // hind leg: haunch, thigh, shin, ankle, foot
+        sphere 1 at 0.3 1.0 -0.55 scale 0.2 0.38 0.38 color skin
+        limb from 0.35 1.15 -0.6 to 0.45 0.7 -0.3 radius 0.3 0.16 color skin
+        limb from 0.45 0.7 -0.3 to 0.42 0.35 -0.72 radius 0.13 0.09 color skin
+        limb from 0.42 0.35 -0.72 to 0.42 0.1 -0.6 radius 0.09 0.08 color skin
+        sphere 1 at 0.42 0.07 -0.46 scale 0.13 0.08 0.2 color skin
       end
     end
-    pose front_l rotate -10 0 0
-    pose front_r rotate 15 0 0
-    pose fknee_l rotate -15 0 0
-    pose fknee_r rotate -25 0 0
-    // claws
-    repeat side in [-1, 1]
+    mirror x
+      // claws
       repeat c in [-1, 0, 1]
-        cone radius 0.035 height 0.14 at (side * 0.36 + c * 0.07) 0.05 (0.72 + abs(c) * -0.03) rotate 100 (c * 15) 0 color horn
-        cone radius 0.04 height 0.16 at (side * 0.42 + c * 0.08) 0.05 (-0.05 + abs(c) * -0.03) rotate 100 (c * 15) 0 color horn
+        limb from (0.38 + c * 0.07) 0.1 (1.04 - abs(c) * 0.03) to (0.38 + c * 0.09) 0.02 (1.14 - abs(c) * 0.03) radius 0.03 0.006 color horn
+        limb from (0.42 + c * 0.08) 0.1 (-0.3 - abs(c) * 0.03) to (0.42 + c * 0.1) 0.02 (-0.2 - abs(c) * 0.03) radius 0.034 0.006 color horn
+      end
+      // horns curving back, small horns on the cheeks
+      limb from 0.11 2.74 1.65 to 0.19 2.95 1.38 to 0.21 3.0 1.05 radius 0.065 0.012 color horn
+      limb from 0.19 2.58 1.62 to 0.33 2.62 1.4 to 0.36 2.68 1.25 radius 0.04 0.008 color horn
+      // eye with a slit pupil, nostril, teeth
+      sphere 0.045 at 0.15 2.66 1.96 color eye material glow
+      sphere 0.03 at 0.175 2.665 1.98 scale 0.35 1 0.35 color black material shiny
+      sphere 0.022 at 0.055 2.57 2.33 color #101010
+      repeat 6 as i
+        cone 0.013 0.055 at 0.085 2.45 (1.86 + i * 0.065) rotate 180 0 0 color horn
       end
     end
-    // eyes, nostrils, horns
+    // spikes along the neck, back and tail
+    repeat p in [[2.62, 1.55, 0.09], [2.42, 1.4, 0.11], [2.18, 1.3, 0.13], [1.92, 1.12, 0.15], [1.7, 0.85, 0.17], [1.66, 0.45, 0.18], [1.66, 0.05, 0.18], [1.6, -0.35, 0.17], [1.52, -0.75, 0.15], [1.28, -1.25, 0.13], [1.05, -1.75, 0.11], [0.82, -2.25, 0.09], [0.62, -2.75, 0.07], [0.5, -3.2, 0.05]]
+      let x = if(p[1] < -1.5, (p[1] + 1.5) * -0.35, 0)
+      cone (p[2] * 0.5) (p[2] * 1.5) at x (p[0] + 0.1 + p[2] * 0.5) p[1] rotate -25 0 0 color horn
+    end
+    // wings: membrane with finger bones, raised by "wings" degrees
     mirror x
-      sphere radius 0.065 at 0.17 2.47 1.37 color eye material glow
-      sphere radius 0.03 at 0.2 2.48 1.41 scale 0.5 1 0.5 color black material shiny
-      sphere radius 0.025 at 0.08 2.42 1.88 color black
-      cone radius 0.07 height 0.5 at 0.13 2.66 1.02 rotate -60 0 -12 color horn
-      cone radius 0.045 height 0.28 at 0.25 2.45 1.05 rotate -75 0 -45 color horn
-    end
-    // spikes on the neck, back and tail
-    repeat 7 as i
-      let t = i / 6
-      cone radius (0.06 + t * 0.03) height (0.16 + t * 0.1) at 0 (2.55 - t * 0.95 + t * t * 0.1) (1.0 - t * 0.55) rotate (-35 + t * 20) 0 0 color horn
-    end
-    repeat 4 as i
-      cone radius 0.09 height 0.26 at 0 (1.82 - i * 0.04) (0.15 - i * 0.28) rotate -15 0 0 color horn
-    end
-    repeat 10 as i
-      let t = (i + 1) / 13
-      cone radius (0.08 * (1 - t) + 0.02) height (0.25 * (1 - t) + 0.05) at (sin(t * 220) * 0.6 * t) (1.1 - t * 0.9 + sin(t * 180) * 0.12 + 0.36 * (1 - t)) (-0.75 - t * 2.4) rotate -20 0 0 color horn
-    end
-    // wings: thin membrane with bones, raised by "wings" degrees
-    mirror x
-      group at 0.3 1.6 0 rotate 0 0 wings
-        group rotate 90 0 0 scale 1.35
-          extrude depth 0.025 color wing
+      group at 0.32 1.62 0.45 rotate 0 0 wings
+        group rotate 90 0 0 scale 1.9
+          extrude depth 0.012 color wing
             point 0 0.15
             point 0.5 0.3
             point 1.7 0.1
@@ -2035,286 +2014,296 @@ define dragon size=1 skin="#2f7d3a" belly="#d8c27a" wing="#8a2b2b" horn="ivory" 
             point 0.3 -0.6
             point 0 -0.75
           end
-          pipe radius 0.04 color skin
-            point 0 0.15 0
-            point 0.5 0.3 0
-            point 1.7 0.1 0
+          limb from 0 0.15 0 to 0.5 0.3 0 to 1.7 0.1 0 radius 0.045 0.025 0.012 color skin
+          repeat q in [[1.5, -0.5], [1.15, -0.9], [0.6, -1.0]]
+            limb from 0.5 0.3 0 to (q[0]) (q[1]) 0 radius 0.022 0.008 color skin
           end
-          repeat p in [[1.5, -0.5], [1.15, -0.9], [0.6, -1.0]]
-            pipe radius 0.022 color skin
-              point 0.5 0.3 0
-              point (p[0]) (p[1]) 0
-            end
-          end
+          limb from 1.7 0.1 0 to 1.78 0.18 0 radius 0.012 0.003 color horn
         end
       end
     end
   end
 end
 ` },
-    animal: { doc: 'Any four-legged animal, facing +z: length, body (thickness), legs (length), leg (thickness), neck, tilt (neck angle), head, snout, ear (0 none, 1 pointy, 2 floppy), tail, curl (tail angle), mane 1, hoof 1. Colors: skin, belly, dark. Joints: leg0…leg3, knee0…knee3', src: `
-define animal size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e" eye="#222222" length=1 body=0.3 legs=0.55 leg=0.08 neck=0.35 tilt=40 head=0.2 snout=0.22 ear=1 tail=0.6 curl=60 mane=0 hoof=0
+    animal: { doc: 'Any realistic four-legged animal, sizes in meters, facing +z: length (body), height (at the shoulder), body (thickness, 1 = normal), neck, head, snout (1 = normal), ear (0 none, 1 pointy, 2 floppy), tail, curl (tail angle, negative = hanging), hoof 1. Colors: skin, belly, dark, eye', src: `
+define animal length=0.75 height=0.58 body=1 neck=1 head=1 snout=1 ear=2 tail=1 curl=35 hoof=0 skin="#c8954f" belly="#e2c08a" dark="#3a2414" eye="#1a1008"
+  let u = height
+  let l = length
+  let g = body
+  let hy = u * (1.0 + 0.32 * neck)
+  let hz = l * (0.47 + 0.12 * neck) + u * 0.06
+  let hs = u * 0.155 * head
+  smooth (u * 0.07) detail 140
+    // body: ribcage, chest, waist, hips
+    sphere 1 at 0 (u * 0.77) (l * 0.12) scale (u * 0.2 * g) (u * 0.25 * g) (l * 0.36) color skin
+    sphere 1 at 0 (u * 0.74) (l * 0.34) scale (u * 0.19 * g) (u * 0.25 * g) (l * 0.17) color skin
+    sphere 1 at 0 (u * 0.62) (l * 0.12) scale (u * 0.15 * g) (u * 0.1 * g) (l * 0.26) color belly
+    sphere 1 at 0 (u * 0.82) (-l * 0.15) scale (u * 0.16 * g) (u * 0.16 * g) (l * 0.26) color skin
+    sphere 1 at 0 (u * 0.86) (-l * 0.36) scale (u * 0.18 * g) (u * 0.18 * g) (l * 0.17) color skin
+    // neck
+    limb from 0 (u * 0.86) (l * 0.38) to 0 (hy - hs * 0.3) (hz - hs * 0.4) radius (u * 0.15 * g) (hs * 0.72) color skin
+    // head: skull, cheeks, muzzle, lower jaw
+    sphere 1 at 0 hy hz scale (hs * 0.95) (hs * 0.9) (hs * 1.1) color skin
+    mirror x
+      sphere 1 at (hs * 0.5) (hy - hs * 0.35) (hz + hs * 0.35) scale (hs * 0.48) (hs * 0.55) (hs * 0.7) color skin
+    end
+    limb from 0 (hy - hs * 0.15) (hz + hs * 0.6) to 0 (hy - hs * 0.35) (hz + hs * (0.7 + 1.5 * snout)) radius (hs * 0.55) (hs * 0.4) color skin
+    limb from 0 (hy - hs * 0.7) (hz + hs * 0.3) to 0 (hy - hs * 0.75) (hz + hs * (0.55 + 1.4 * snout)) radius (hs * 0.36) (hs * 0.28) color belly
+    // legs: shoulder, forearm, wrist, paw – and thigh, gaskin, hock, paw
+    mirror x
+      let fx = u * 0.11 * g
+      let fz = l * 0.38
+      limb from fx (u * 0.82) (fz + l * 0.02) to fx (u * 0.52) (fz - l * 0.05) radius (u * 0.09 * g) (u * 0.06) color skin
+      limb from fx (u * 0.52) (fz - l * 0.05) to fx (u * 0.12) (fz - l * 0.03) radius (u * 0.052) (u * 0.038) color skin
+      limb from fx (u * 0.12) (fz - l * 0.03) to fx (u * 0.05) fz radius (u * 0.038) (u * 0.042) color skin
+      let bx = u * 0.13 * g
+      let bz = -l * 0.36
+      limb from bx (u * 0.86) bz to bx (u * 0.55) (bz + l * 0.11) radius (u * 0.13 * g) (u * 0.07) color skin
+      limb from bx (u * 0.56) (bz + l * 0.11) to bx (u * 0.28) (bz - l * 0.07) radius (u * 0.065) (u * 0.04) color skin
+      limb from bx (u * 0.28) (bz - l * 0.07) to bx (u * 0.07) (bz - l * 0.04) radius (u * 0.038) (u * 0.036) color skin
+      if not hoof
+        sphere 1 at fx (u * 0.04) (fz + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
+        sphere 1 at bx (u * 0.04) (bz - l * 0.02 + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
+      end
+    end
+    // tail
+    limb from 0 (u * 0.93) (-l * 0.5) to 0 (u * (0.93 + sin(curl) * 0.22 * tail)) (-l * 0.5 - u * cos(curl) * 0.28 * tail) to 0 (u * (0.93 + sin(curl) * 0.3 * tail - 0.12 * tail)) (-l * 0.5 - u * cos(curl) * 0.52 * tail) radius (u * 0.045) (u * 0.032) (u * 0.014) color skin
+  end
+  // hooves
+  if hoof
+    mirror x
+      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.11 * body) (u * 0.03) (l * 0.38) color dark material matte
+      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.13 * body) (u * 0.03) (-l * 0.4) color dark material matte
+    end
+  end
+  // nose, eyes, ears
+  sphere (hs * 0.24) at 0 (hy - hs * 0.22) (hz + hs * (0.75 + 1.5 * snout + 0.3)) scale 1.25 0.9 0.9 color dark material shiny
+  mirror x
+    sphere (hs * 0.15) at (hs * 0.48) (hy + hs * 0.12) (hz + hs * 0.8) color eye material shiny
+    if ear == 1
+      cone (hs * 0.36) (hs * 0.85) at (hs * 0.5) (hy + hs * 0.95) (hz - hs * 0.15) rotate -10 0 -14 scale 1 1 0.45 color skin
+    end
+    if ear == 2
+      sphere 1 at (hs * 0.88) (hy - hs * 0.15) (hz - hs * 0.05) rotate 0 0 -12 scale (hs * 0.13) (hs * 0.62) (hs * 0.4) color dark
+    end
+  end
+end
+` },
+    dog: { doc: 'Realistic dog (about 0.6 m at the shoulder), facing +z. Colors: skin, belly, dark; size scales it', src: `
+define animal length=0.75 height=0.58 body=1 neck=1 head=1 snout=1 ear=2 tail=1 curl=35 hoof=0 skin="#c8954f" belly="#e2c08a" dark="#3a2414" eye="#1a1008"
+  let u = height
+  let l = length
+  let g = body
+  let hy = u * (1.0 + 0.32 * neck)
+  let hz = l * (0.47 + 0.12 * neck) + u * 0.06
+  let hs = u * 0.155 * head
+  smooth (u * 0.07) detail 140
+    // body: ribcage, chest, waist, hips
+    sphere 1 at 0 (u * 0.77) (l * 0.12) scale (u * 0.2 * g) (u * 0.25 * g) (l * 0.36) color skin
+    sphere 1 at 0 (u * 0.74) (l * 0.34) scale (u * 0.19 * g) (u * 0.25 * g) (l * 0.17) color skin
+    sphere 1 at 0 (u * 0.62) (l * 0.12) scale (u * 0.15 * g) (u * 0.1 * g) (l * 0.26) color belly
+    sphere 1 at 0 (u * 0.82) (-l * 0.15) scale (u * 0.16 * g) (u * 0.16 * g) (l * 0.26) color skin
+    sphere 1 at 0 (u * 0.86) (-l * 0.36) scale (u * 0.18 * g) (u * 0.18 * g) (l * 0.17) color skin
+    // neck
+    limb from 0 (u * 0.86) (l * 0.38) to 0 (hy - hs * 0.3) (hz - hs * 0.4) radius (u * 0.15 * g) (hs * 0.72) color skin
+    // head: skull, cheeks, muzzle, lower jaw
+    sphere 1 at 0 hy hz scale (hs * 0.95) (hs * 0.9) (hs * 1.1) color skin
+    mirror x
+      sphere 1 at (hs * 0.5) (hy - hs * 0.35) (hz + hs * 0.35) scale (hs * 0.48) (hs * 0.55) (hs * 0.7) color skin
+    end
+    limb from 0 (hy - hs * 0.15) (hz + hs * 0.6) to 0 (hy - hs * 0.35) (hz + hs * (0.7 + 1.5 * snout)) radius (hs * 0.55) (hs * 0.4) color skin
+    limb from 0 (hy - hs * 0.7) (hz + hs * 0.3) to 0 (hy - hs * 0.75) (hz + hs * (0.55 + 1.4 * snout)) radius (hs * 0.36) (hs * 0.28) color belly
+    // legs: shoulder, forearm, wrist, paw – and thigh, gaskin, hock, paw
+    mirror x
+      let fx = u * 0.11 * g
+      let fz = l * 0.38
+      limb from fx (u * 0.82) (fz + l * 0.02) to fx (u * 0.52) (fz - l * 0.05) radius (u * 0.09 * g) (u * 0.06) color skin
+      limb from fx (u * 0.52) (fz - l * 0.05) to fx (u * 0.12) (fz - l * 0.03) radius (u * 0.052) (u * 0.038) color skin
+      limb from fx (u * 0.12) (fz - l * 0.03) to fx (u * 0.05) fz radius (u * 0.038) (u * 0.042) color skin
+      let bx = u * 0.13 * g
+      let bz = -l * 0.36
+      limb from bx (u * 0.86) bz to bx (u * 0.55) (bz + l * 0.11) radius (u * 0.13 * g) (u * 0.07) color skin
+      limb from bx (u * 0.56) (bz + l * 0.11) to bx (u * 0.28) (bz - l * 0.07) radius (u * 0.065) (u * 0.04) color skin
+      limb from bx (u * 0.28) (bz - l * 0.07) to bx (u * 0.07) (bz - l * 0.04) radius (u * 0.038) (u * 0.036) color skin
+      if not hoof
+        sphere 1 at fx (u * 0.04) (fz + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
+        sphere 1 at bx (u * 0.04) (bz - l * 0.02 + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
+      end
+    end
+    // tail
+    limb from 0 (u * 0.93) (-l * 0.5) to 0 (u * (0.93 + sin(curl) * 0.22 * tail)) (-l * 0.5 - u * cos(curl) * 0.28 * tail) to 0 (u * (0.93 + sin(curl) * 0.3 * tail - 0.12 * tail)) (-l * 0.5 - u * cos(curl) * 0.52 * tail) radius (u * 0.045) (u * 0.032) (u * 0.014) color skin
+  end
+  // hooves
+  if hoof
+    mirror x
+      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.11 * body) (u * 0.03) (l * 0.38) color dark material matte
+      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.13 * body) (u * 0.03) (-l * 0.4) color dark material matte
+    end
+  end
+  // nose, eyes, ears
+  sphere (hs * 0.24) at 0 (hy - hs * 0.22) (hz + hs * (0.75 + 1.5 * snout + 0.3)) scale 1.25 0.9 0.9 color dark material shiny
+  mirror x
+    sphere (hs * 0.15) at (hs * 0.48) (hy + hs * 0.12) (hz + hs * 0.8) color eye material shiny
+    if ear == 1
+      cone (hs * 0.36) (hs * 0.85) at (hs * 0.5) (hy + hs * 0.95) (hz - hs * 0.15) rotate -10 0 -14 scale 1 1 0.45 color skin
+    end
+    if ear == 2
+      sphere 1 at (hs * 0.88) (hy - hs * 0.15) (hz - hs * 0.05) rotate 0 0 -12 scale (hs * 0.13) (hs * 0.62) (hs * 0.4) color dark
+    end
+  end
+end
+define dog size=1 skin="#c8954f" belly="#e2c08a" dark="#3a2414"
   group scale size
-    let top = legs + body * 0.9
-    let nx = 0
-    let ny = top + body * 0.4 + sin(tilt) * neck
-    let nz = length / 2 + cos(tilt) * neck
-    smooth (body * 0.4) detail 96
-      capsule radius body height length at 0 top 0 rotate 90 0 0 scale 1 0.95 1 color skin name "body"
-      sphere radius (body * 0.7) at 0 (top - body * 0.42) (length * 0.1) scale 0.9 0.6 1.6 color belly
-      sphere radius (body * 1.05) at 0 (top + body * 0.05) (length * 0.35) color skin
-      // neck
-      pipe radius 0.1 color skin
-        point 0 (top + body * 0.1) (length * 0.4) (body * 0.75)
-        point 0 (ny - head * 0.2) (nz - head * 0.3) (max(head * 0.6, body * 0.5))
-      end
-      // head with snout
-      sphere radius head at 0 ny nz color skin name "head"
-      capsule radius (head * 0.55) height (snout + head * 0.6) at 0 (ny - head * 0.3) (nz + snout * 0.6 + head * 0.25) rotate (90 + tilt * 0.3) 0 0 color skin
-      // legs: thigh and shin
-      repeat i in [0, 1, 2, 3]
-        let sx = if(i % 2 == 0, -1, 1)
-        let sz = if(i < 2, length * 0.36, -length * 0.4)
-        joint ("leg" + i) at (sx * body * 0.6) (legs + body * 0.2) sz
-          sphere radius (leg * if(i < 2, 2, 2.6)) at 0 (legs * 0.05) 0 scale 0.8 1.4 1.1 color skin
-          capsule radius (leg * if(i < 2, 1.3, 1.6)) height (legs * 0.6) at 0 (-legs * 0.25) 0 color skin
-          joint ("knee" + i) at 0 (-legs * 0.55) 0
-            capsule radius leg height (legs * 0.62) at 0 (-legs * 0.24) 0 color skin
-            sphere radius (leg * 1.25) at 0 (-legs * 0.53) (leg * 0.4) scale 1 0.6 1.35 color if(hoof, dark, skin)
-          end
-        end
-      end
-      // tail
-      pipe radius 0.05 color skin
-        repeat 9 as k
-          let t = k / 8
-          point 0 (top + body * 0.35 + sin(t * curl) * tail * 0.7 - (1 - cos(t * 90)) * tail * 0.25 * (1 - curl / 180)) (-length * 0.5 - body * 0.3 - sin(t * 90) * tail * 0.55 + sin(t * curl) * tail * 0.1) (leg * (1.1 - t * 0.7))
-        end
-      end
-    end
-    // eyes and nose
+    use animal length 0.75 height 0.58 ear 2 tail 1 curl 35 skin skin belly belly dark dark
+  end
+end
+` },
+    cat: { doc: 'Realistic cat with whiskers (about 0.25 m at the shoulder), facing +z. Colors: skin, belly, dark, eye; size scales it', src: `
+define animal length=0.75 height=0.58 body=1 neck=1 head=1 snout=1 ear=2 tail=1 curl=35 hoof=0 skin="#c8954f" belly="#e2c08a" dark="#3a2414" eye="#1a1008"
+  let u = height
+  let l = length
+  let g = body
+  let hy = u * (1.0 + 0.32 * neck)
+  let hz = l * (0.47 + 0.12 * neck) + u * 0.06
+  let hs = u * 0.155 * head
+  smooth (u * 0.07) detail 140
+    // body: ribcage, chest, waist, hips
+    sphere 1 at 0 (u * 0.77) (l * 0.12) scale (u * 0.2 * g) (u * 0.25 * g) (l * 0.36) color skin
+    sphere 1 at 0 (u * 0.74) (l * 0.34) scale (u * 0.19 * g) (u * 0.25 * g) (l * 0.17) color skin
+    sphere 1 at 0 (u * 0.62) (l * 0.12) scale (u * 0.15 * g) (u * 0.1 * g) (l * 0.26) color belly
+    sphere 1 at 0 (u * 0.82) (-l * 0.15) scale (u * 0.16 * g) (u * 0.16 * g) (l * 0.26) color skin
+    sphere 1 at 0 (u * 0.86) (-l * 0.36) scale (u * 0.18 * g) (u * 0.18 * g) (l * 0.17) color skin
+    // neck
+    limb from 0 (u * 0.86) (l * 0.38) to 0 (hy - hs * 0.3) (hz - hs * 0.4) radius (u * 0.15 * g) (hs * 0.72) color skin
+    // head: skull, cheeks, muzzle, lower jaw
+    sphere 1 at 0 hy hz scale (hs * 0.95) (hs * 0.9) (hs * 1.1) color skin
     mirror x
-      sphere radius (head * 0.17) at (head * 0.45) (ny + head * 0.25) (nz + head * 0.75) color eye material shiny
+      sphere 1 at (hs * 0.5) (hy - hs * 0.35) (hz + hs * 0.35) scale (hs * 0.48) (hs * 0.55) (hs * 0.7) color skin
     end
-    sphere radius (head * 0.2) at 0 (ny - head * 0.12 - snout * 0.25) (nz + snout + head * 0.75) scale 1.3 0.9 1 color dark material shiny
-    // ears: 1 = pointy, 2 = floppy
+    limb from 0 (hy - hs * 0.15) (hz + hs * 0.6) to 0 (hy - hs * 0.35) (hz + hs * (0.7 + 1.5 * snout)) radius (hs * 0.55) (hs * 0.4) color skin
+    limb from 0 (hy - hs * 0.7) (hz + hs * 0.3) to 0 (hy - hs * 0.75) (hz + hs * (0.55 + 1.4 * snout)) radius (hs * 0.36) (hs * 0.28) color belly
+    // legs: shoulder, forearm, wrist, paw – and thigh, gaskin, hock, paw
     mirror x
-      if ear == 1
-        cone radius (head * 0.35) height (head * 0.8) at (head * 0.55) (ny + head * 0.9) (nz - head * 0.15) rotate -10 0 -20 scale 1 1 0.4 color skin
-      end
-      if ear == 2
-        sphere radius (head * 0.5) at (head * 0.95) (ny - head * 0.15) (nz - head * 0.1) rotate 0 0 -20 scale 0.3 1.2 0.75 color dark
+      let fx = u * 0.11 * g
+      let fz = l * 0.38
+      limb from fx (u * 0.82) (fz + l * 0.02) to fx (u * 0.52) (fz - l * 0.05) radius (u * 0.09 * g) (u * 0.06) color skin
+      limb from fx (u * 0.52) (fz - l * 0.05) to fx (u * 0.12) (fz - l * 0.03) radius (u * 0.052) (u * 0.038) color skin
+      limb from fx (u * 0.12) (fz - l * 0.03) to fx (u * 0.05) fz radius (u * 0.038) (u * 0.042) color skin
+      let bx = u * 0.13 * g
+      let bz = -l * 0.36
+      limb from bx (u * 0.86) bz to bx (u * 0.55) (bz + l * 0.11) radius (u * 0.13 * g) (u * 0.07) color skin
+      limb from bx (u * 0.56) (bz + l * 0.11) to bx (u * 0.28) (bz - l * 0.07) radius (u * 0.065) (u * 0.04) color skin
+      limb from bx (u * 0.28) (bz - l * 0.07) to bx (u * 0.07) (bz - l * 0.04) radius (u * 0.038) (u * 0.036) color skin
+      if not hoof
+        sphere 1 at fx (u * 0.04) (fz + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
+        sphere 1 at bx (u * 0.04) (bz - l * 0.02 + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
       end
     end
-    // mane (horses)
-    if mane
-      repeat 8 as k
-        let t = k / 7
-        box width (head * 0.25) height (head * 0.9) depth (head * 0.5) round 0.03 at 0 (top + body * 0.6 + t * (ny - top - body * 0.2)) (length * 0.3 + t * (nz - length * 0.3 - head * 0.6)) rotate (-tilt) 0 0 color dark
+    // tail
+    limb from 0 (u * 0.93) (-l * 0.5) to 0 (u * (0.93 + sin(curl) * 0.22 * tail)) (-l * 0.5 - u * cos(curl) * 0.28 * tail) to 0 (u * (0.93 + sin(curl) * 0.3 * tail - 0.12 * tail)) (-l * 0.5 - u * cos(curl) * 0.52 * tail) radius (u * 0.045) (u * 0.032) (u * 0.014) color skin
+  end
+  // hooves
+  if hoof
+    mirror x
+      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.11 * body) (u * 0.03) (l * 0.38) color dark material matte
+      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.13 * body) (u * 0.03) (-l * 0.4) color dark material matte
+    end
+  end
+  // nose, eyes, ears
+  sphere (hs * 0.24) at 0 (hy - hs * 0.22) (hz + hs * (0.75 + 1.5 * snout + 0.3)) scale 1.25 0.9 0.9 color dark material shiny
+  mirror x
+    sphere (hs * 0.15) at (hs * 0.48) (hy + hs * 0.12) (hz + hs * 0.8) color eye material shiny
+    if ear == 1
+      cone (hs * 0.36) (hs * 0.85) at (hs * 0.5) (hy + hs * 0.95) (hz - hs * 0.15) rotate -10 0 -14 scale 1 1 0.45 color skin
+    end
+    if ear == 2
+      sphere 1 at (hs * 0.88) (hy - hs * 0.15) (hz - hs * 0.05) rotate 0 0 -12 scale (hs * 0.13) (hs * 0.62) (hs * 0.4) color dark
+    end
+  end
+end
+define cat size=1 skin="#8a8a8a" belly="#d8d8d8" dark="#2a2a2a" eye="#8aa82a"
+  group scale size
+    use animal length 0.5 height 0.25 body 1 neck 0.55 head 1.3 snout 0.25 ear 1 tail 2.2 curl 70 skin skin belly belly dark dark eye eye
+    // whiskers
+    mirror x
+      repeat i in [-1, 0, 1]
+        limb from 0.025 0.3 0.335 to 0.1 (0.305 + i * 0.012) 0.34 radius 0.002 0.0008 color #eeeeee
       end
     end
   end
 end
 ` },
-    dog: { doc: 'Dog with floppy ears (made with animal). Colors: skin, belly, dark', src: `
-define animal size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e" eye="#222222" length=1 body=0.3 legs=0.55 leg=0.08 neck=0.35 tilt=40 head=0.2 snout=0.22 ear=1 tail=0.6 curl=60 mane=0 hoof=0
+    horse: { doc: 'Realistic horse with mane, tail and hooves (about 1.6 m at the withers), facing +z. Colors: skin, dark (mane, tail), hoof, white (blaze); size scales it', src: `
+define horse size=1 skin="#6e3b1e" dark="#2a1a12" hoof="#3a3330" white="#f2efe8"
   group scale size
-    let top = legs + body * 0.9
-    let nx = 0
-    let ny = top + body * 0.4 + sin(tilt) * neck
-    let nz = length / 2 + cos(tilt) * neck
-    smooth (body * 0.4) detail 96
-      capsule radius body height length at 0 top 0 rotate 90 0 0 scale 1 0.95 1 color skin name "body"
-      sphere radius (body * 0.7) at 0 (top - body * 0.42) (length * 0.1) scale 0.9 0.6 1.6 color belly
-      sphere radius (body * 1.05) at 0 (top + body * 0.05) (length * 0.35) color skin
-      // neck
-      pipe radius 0.1 color skin
-        point 0 (top + body * 0.1) (length * 0.4) (body * 0.75)
-        point 0 (ny - head * 0.2) (nz - head * 0.3) (max(head * 0.6, body * 0.5))
+    smooth 0.05 detail 150
+      // body: ribcage, chest, belly, hindquarters
+      sphere 1 at 0 1.22 0.08 scale 0.31 0.36 0.6 color skin
+      sphere 1 at 0 1.22 0.48 scale 0.27 0.34 0.28 color skin
+      sphere 1 at 0 1.06 0.05 scale 0.26 0.22 0.48 color skin
+      sphere 1 at 0 1.28 -0.45 scale 0.32 0.34 0.36 color skin
+      sphere 1 at 0 1.5 0.42 scale 0.09 0.12 0.25 color skin
+      mirror x
+        sphere 1 at 0.12 1.18 -0.62 scale 0.15 0.24 0.17 color skin
+        sphere 1 at 0.15 1.24 0.56 scale 0.1 0.22 0.17 color skin
       end
-      // head with snout
-      sphere radius head at 0 ny nz color skin name "head"
-      capsule radius (head * 0.55) height (snout + head * 0.6) at 0 (ny - head * 0.3) (nz + snout * 0.6 + head * 0.25) rotate (90 + tilt * 0.3) 0 0 color skin
-      // legs: thigh and shin
-      repeat i in [0, 1, 2, 3]
-        let sx = if(i % 2 == 0, -1, 1)
-        let sz = if(i < 2, length * 0.36, -length * 0.4)
-        joint ("leg" + i) at (sx * body * 0.6) (legs + body * 0.2) sz
-          sphere radius (leg * if(i < 2, 2, 2.6)) at 0 (legs * 0.05) 0 scale 0.8 1.4 1.1 color skin
-          capsule radius (leg * if(i < 2, 1.3, 1.6)) height (legs * 0.6) at 0 (-legs * 0.25) 0 color skin
-          joint ("knee" + i) at 0 (-legs * 0.55) 0
-            capsule radius leg height (legs * 0.62) at 0 (-legs * 0.24) 0 color skin
-            sphere radius (leg * 1.25) at 0 (-legs * 0.53) (leg * 0.4) scale 1 0.6 1.35 color if(hoof, dark, skin)
-          end
-        end
+      // neck with crest
+      limb from 0 1.3 0.58 to 0 1.62 0.82 to 0 1.86 0.98 radius 0.25 0.17 0.12 color skin
+      limb from 0 1.5 0.45 to 0 1.8 0.78 to 0 1.98 0.93 radius 0.1 0.08 0.07 color skin
+      // head: forehead, flat cheeks, lower jaw, muzzle
+      limb from 0 1.99 1.03 to 0 1.66 1.43 radius 0.105 0.068 color skin
+      mirror x
+        sphere 1 at 0.06 1.85 1.03 scale 0.05 0.12 0.12 color skin
       end
-      // tail
-      pipe radius 0.05 color skin
-        repeat 9 as k
-          let t = k / 8
-          point 0 (top + body * 0.35 + sin(t * curl) * tail * 0.7 - (1 - cos(t * 90)) * tail * 0.25 * (1 - curl / 180)) (-length * 0.5 - body * 0.3 - sin(t * 90) * tail * 0.55 + sin(t * curl) * tail * 0.1) (leg * (1.1 - t * 0.7))
-        end
+      limb from 0 1.82 0.99 to 0 1.6 1.36 radius 0.075 0.058 color skin
+      sphere 1 at 0 1.6 1.43 scale 0.072 0.072 0.075 color skin
+      // legs: front (shoulder, forearm, knee, cannon, fetlock, pastern)
+      mirror x
+        limb from 0.16 1.25 0.62 to 0.16 0.98 0.52 radius 0.12 0.095 color skin
+        limb from 0.16 0.98 0.52 to 0.15 0.58 0.56 radius 0.095 0.055 color skin
+        limb from 0.15 0.58 0.56 to 0.15 0.2 0.56 radius 0.045 0.04 color skin
+        sphere 0.052 at 0.15 0.18 0.565 color skin
+        limb from 0.15 0.18 0.565 to 0.15 0.08 0.62 radius 0.038 0.045 color skin
+      // hind legs (thigh, stifle, gaskin, hock, cannon)
+        limb from 0.17 1.22 -0.55 to 0.18 0.86 -0.38 radius 0.17 0.1 color skin
+        limb from 0.18 0.86 -0.38 to 0.16 0.55 -0.66 radius 0.1 0.055 color skin
+        sphere 0.058 at 0.16 0.55 -0.67 color skin
+        limb from 0.16 0.55 -0.67 to 0.16 0.2 -0.62 radius 0.047 0.04 color skin
+        sphere 0.052 at 0.16 0.18 -0.62 color skin
+        limb from 0.16 0.18 -0.62 to 0.16 0.08 -0.56 radius 0.038 0.045 color skin
       end
+      // dock of the tail
+      limb from 0 1.38 -0.8 to 0 1.28 -0.92 radius 0.065 0.05 color skin
     end
-    // eyes and nose
+    // hooves
     mirror x
-      sphere radius (head * 0.17) at (head * 0.45) (ny + head * 0.25) (nz + head * 0.75) color eye material shiny
+      cylinder radius 0.052 top 0.045 height 0.08 at 0.15 0.04 0.635 rotate 8 0 0 color hoof material matte
+      cylinder radius 0.052 top 0.045 height 0.08 at 0.16 0.04 -0.545 rotate 8 0 0 color hoof material matte
     end
-    sphere radius (head * 0.2) at 0 (ny - head * 0.12 - snout * 0.25) (nz + snout + head * 0.75) scale 1.3 0.9 1 color dark material shiny
-    // ears: 1 = pointy, 2 = floppy
+    // eyes, nostrils, ears
     mirror x
-      if ear == 1
-        cone radius (head * 0.35) height (head * 0.8) at (head * 0.55) (ny + head * 0.9) (nz - head * 0.15) rotate -10 0 -20 scale 1 1 0.4 color skin
-      end
-      if ear == 2
-        sphere radius (head * 0.5) at (head * 0.95) (ny - head * 0.15) (nz - head * 0.1) rotate 0 0 -20 scale 0.3 1.2 0.75 color dark
-      end
+      sphere 0.026 at 0.095 1.93 1.1 color #120a06 material shiny
+      sphere 0.018 at 0.035 1.6 1.5 scale 1 1.3 0.5 color #1a0e08
+      cone 0.035 0.15 at 0.055 2.1 0.99 rotate -15 0 -12 scale 1 1 0.55 color skin
     end
-    // mane (horses)
-    if mane
-      repeat 8 as k
-        let t = k / 7
-        box width (head * 0.25) height (head * 0.9) depth (head * 0.5) round 0.03 at 0 (top + body * 0.6 + t * (ny - top - body * 0.2)) (length * 0.3 + t * (nz - length * 0.3 - head * 0.6)) rotate (-tilt) 0 0 color dark
-      end
+    // blaze on the face
+    limb from 0 2.04 1.1 to 0 1.71 1.47 radius 0.032 0.022 color white
+    // mane: hair strands on the crest, falling to the right side
+    seed 3
+    repeat 40 as i
+      let t = i / 39
+      let y = 1.6 + t * 0.47
+      let z = 0.44 + t * 0.49
+      limb from 0 (y + 0.04) z to (0.1 + random(0, 0.02)) (y - 0.06 - random(0, 0.04)) (z + 0.03) to (0.15 + random(0, 0.03)) (y - 0.22 - random(0, 0.08)) (z + 0.05) radius 0.045 0.012 color dark
+    end
+    limb from 0 2.1 0.98 to 0 2.02 1.16 to 0 1.96 1.2 radius 0.035 0.01 color dark
+    // tail: many long hairs
+    repeat 30 as i
+      let a = random(0, 360)
+      let r = random(0, 0.05)
+      limb from 0 1.3 -0.92 to (cos(a) * r) 1.0 (-1.02 - random(0, 0.04)) to (cos(a) * r * 2.2) (0.55 + random(-0.08, 0.08)) (-1.0 + sin(a) * r * 1.5) radius 0.03 0.006 color dark
     end
   end
-end
-define dog size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e"
-  use animal size size skin skin belly belly dark dark length 0.9 body 0.28 legs 0.5 leg 0.075 neck 0.3 tilt 45 head 0.21 snout 0.2 ear 2 tail 0.45 curl 120
-end
-` },
-    cat: { doc: 'Cat with pointy ears and a long tail (made with animal). Colors: skin, belly, dark', src: `
-define animal size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e" eye="#222222" length=1 body=0.3 legs=0.55 leg=0.08 neck=0.35 tilt=40 head=0.2 snout=0.22 ear=1 tail=0.6 curl=60 mane=0 hoof=0
-  group scale size
-    let top = legs + body * 0.9
-    let nx = 0
-    let ny = top + body * 0.4 + sin(tilt) * neck
-    let nz = length / 2 + cos(tilt) * neck
-    smooth (body * 0.4) detail 96
-      capsule radius body height length at 0 top 0 rotate 90 0 0 scale 1 0.95 1 color skin name "body"
-      sphere radius (body * 0.7) at 0 (top - body * 0.42) (length * 0.1) scale 0.9 0.6 1.6 color belly
-      sphere radius (body * 1.05) at 0 (top + body * 0.05) (length * 0.35) color skin
-      // neck
-      pipe radius 0.1 color skin
-        point 0 (top + body * 0.1) (length * 0.4) (body * 0.75)
-        point 0 (ny - head * 0.2) (nz - head * 0.3) (max(head * 0.6, body * 0.5))
-      end
-      // head with snout
-      sphere radius head at 0 ny nz color skin name "head"
-      capsule radius (head * 0.55) height (snout + head * 0.6) at 0 (ny - head * 0.3) (nz + snout * 0.6 + head * 0.25) rotate (90 + tilt * 0.3) 0 0 color skin
-      // legs: thigh and shin
-      repeat i in [0, 1, 2, 3]
-        let sx = if(i % 2 == 0, -1, 1)
-        let sz = if(i < 2, length * 0.36, -length * 0.4)
-        joint ("leg" + i) at (sx * body * 0.6) (legs + body * 0.2) sz
-          sphere radius (leg * if(i < 2, 2, 2.6)) at 0 (legs * 0.05) 0 scale 0.8 1.4 1.1 color skin
-          capsule radius (leg * if(i < 2, 1.3, 1.6)) height (legs * 0.6) at 0 (-legs * 0.25) 0 color skin
-          joint ("knee" + i) at 0 (-legs * 0.55) 0
-            capsule radius leg height (legs * 0.62) at 0 (-legs * 0.24) 0 color skin
-            sphere radius (leg * 1.25) at 0 (-legs * 0.53) (leg * 0.4) scale 1 0.6 1.35 color if(hoof, dark, skin)
-          end
-        end
-      end
-      // tail
-      pipe radius 0.05 color skin
-        repeat 9 as k
-          let t = k / 8
-          point 0 (top + body * 0.35 + sin(t * curl) * tail * 0.7 - (1 - cos(t * 90)) * tail * 0.25 * (1 - curl / 180)) (-length * 0.5 - body * 0.3 - sin(t * 90) * tail * 0.55 + sin(t * curl) * tail * 0.1) (leg * (1.1 - t * 0.7))
-        end
-      end
-    end
-    // eyes and nose
-    mirror x
-      sphere radius (head * 0.17) at (head * 0.45) (ny + head * 0.25) (nz + head * 0.75) color eye material shiny
-    end
-    sphere radius (head * 0.2) at 0 (ny - head * 0.12 - snout * 0.25) (nz + snout + head * 0.75) scale 1.3 0.9 1 color dark material shiny
-    // ears: 1 = pointy, 2 = floppy
-    mirror x
-      if ear == 1
-        cone radius (head * 0.35) height (head * 0.8) at (head * 0.55) (ny + head * 0.9) (nz - head * 0.15) rotate -10 0 -20 scale 1 1 0.4 color skin
-      end
-      if ear == 2
-        sphere radius (head * 0.5) at (head * 0.95) (ny - head * 0.15) (nz - head * 0.1) rotate 0 0 -20 scale 0.3 1.2 0.75 color dark
-      end
-    end
-    // mane (horses)
-    if mane
-      repeat 8 as k
-        let t = k / 7
-        box width (head * 0.25) height (head * 0.9) depth (head * 0.5) round 0.03 at 0 (top + body * 0.6 + t * (ny - top - body * 0.2)) (length * 0.3 + t * (nz - length * 0.3 - head * 0.6)) rotate (-tilt) 0 0 color dark
-      end
-    end
-  end
-end
-define cat size=1 skin="#e0954a" belly="#f6e3c8" dark="#6b3a1a"
-  use animal size (size * 0.7) skin skin belly belly dark dark length 0.85 body 0.22 legs 0.42 leg 0.055 neck 0.18 tilt 55 head 0.19 snout 0.07 ear 1 tail 0.9 curl 150
-end
-` },
-    horse: { doc: 'Horse with mane and hooves (made with animal). Colors: skin, belly, dark', src: `
-define animal size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e" eye="#222222" length=1 body=0.3 legs=0.55 leg=0.08 neck=0.35 tilt=40 head=0.2 snout=0.22 ear=1 tail=0.6 curl=60 mane=0 hoof=0
-  group scale size
-    let top = legs + body * 0.9
-    let nx = 0
-    let ny = top + body * 0.4 + sin(tilt) * neck
-    let nz = length / 2 + cos(tilt) * neck
-    smooth (body * 0.4) detail 96
-      capsule radius body height length at 0 top 0 rotate 90 0 0 scale 1 0.95 1 color skin name "body"
-      sphere radius (body * 0.7) at 0 (top - body * 0.42) (length * 0.1) scale 0.9 0.6 1.6 color belly
-      sphere radius (body * 1.05) at 0 (top + body * 0.05) (length * 0.35) color skin
-      // neck
-      pipe radius 0.1 color skin
-        point 0 (top + body * 0.1) (length * 0.4) (body * 0.75)
-        point 0 (ny - head * 0.2) (nz - head * 0.3) (max(head * 0.6, body * 0.5))
-      end
-      // head with snout
-      sphere radius head at 0 ny nz color skin name "head"
-      capsule radius (head * 0.55) height (snout + head * 0.6) at 0 (ny - head * 0.3) (nz + snout * 0.6 + head * 0.25) rotate (90 + tilt * 0.3) 0 0 color skin
-      // legs: thigh and shin
-      repeat i in [0, 1, 2, 3]
-        let sx = if(i % 2 == 0, -1, 1)
-        let sz = if(i < 2, length * 0.36, -length * 0.4)
-        joint ("leg" + i) at (sx * body * 0.6) (legs + body * 0.2) sz
-          sphere radius (leg * if(i < 2, 2, 2.6)) at 0 (legs * 0.05) 0 scale 0.8 1.4 1.1 color skin
-          capsule radius (leg * if(i < 2, 1.3, 1.6)) height (legs * 0.6) at 0 (-legs * 0.25) 0 color skin
-          joint ("knee" + i) at 0 (-legs * 0.55) 0
-            capsule radius leg height (legs * 0.62) at 0 (-legs * 0.24) 0 color skin
-            sphere radius (leg * 1.25) at 0 (-legs * 0.53) (leg * 0.4) scale 1 0.6 1.35 color if(hoof, dark, skin)
-          end
-        end
-      end
-      // tail
-      pipe radius 0.05 color skin
-        repeat 9 as k
-          let t = k / 8
-          point 0 (top + body * 0.35 + sin(t * curl) * tail * 0.7 - (1 - cos(t * 90)) * tail * 0.25 * (1 - curl / 180)) (-length * 0.5 - body * 0.3 - sin(t * 90) * tail * 0.55 + sin(t * curl) * tail * 0.1) (leg * (1.1 - t * 0.7))
-        end
-      end
-    end
-    // eyes and nose
-    mirror x
-      sphere radius (head * 0.17) at (head * 0.45) (ny + head * 0.25) (nz + head * 0.75) color eye material shiny
-    end
-    sphere radius (head * 0.2) at 0 (ny - head * 0.12 - snout * 0.25) (nz + snout + head * 0.75) scale 1.3 0.9 1 color dark material shiny
-    // ears: 1 = pointy, 2 = floppy
-    mirror x
-      if ear == 1
-        cone radius (head * 0.35) height (head * 0.8) at (head * 0.55) (ny + head * 0.9) (nz - head * 0.15) rotate -10 0 -20 scale 1 1 0.4 color skin
-      end
-      if ear == 2
-        sphere radius (head * 0.5) at (head * 0.95) (ny - head * 0.15) (nz - head * 0.1) rotate 0 0 -20 scale 0.3 1.2 0.75 color dark
-      end
-    end
-    // mane (horses)
-    if mane
-      repeat 8 as k
-        let t = k / 7
-        box width (head * 0.25) height (head * 0.9) depth (head * 0.5) round 0.03 at 0 (top + body * 0.6 + t * (ny - top - body * 0.2)) (length * 0.3 + t * (nz - length * 0.3 - head * 0.6)) rotate (-tilt) 0 0 color dark
-      end
-    end
-  end
-end
-define horse size=1 skin="#7a4a2a" belly="#9a6440" dark="#2a1a10"
-  use animal size (size * 1.6) skin skin belly belly dark dark length 1.1 body 0.3 legs 0.95 leg 0.06 neck 0.55 tilt 55 head 0.17 snout 0.38 ear 1 tail 0.7 curl 20 mane 1 hoof 1
 end
 ` },
     wheel: { doc: 'Car or bike wheel, standing up, axle along x. style "star", "y" or "disc"; tread = number of tyre grooves (0 = smooth); brake 1 = brake disc and caliper. The spokes face -x, the brake +x: for wheels on the other side use rotate 0 180 0', src: `
@@ -2888,6 +2877,64 @@ end` },
               node.dims.facing = props.facing;
             }
           }
+          place(node, props);
+          push(ctx, node);
+          return;
+        }
+        case 'limb': {
+          // limb from 0 1 0 to 0 0.5 0.1 to 0 0 0.2 radius 0.12 0.06
+          // A rounded limb through the points that gets thinner: legs, necks, tails, fingers, muscles
+          const w = s.words;
+          const help = 'This is how limb works:  limb from 0 1 0 to 0 0.2 0.1 radius 0.15 0.08   (more points: … to x y z to x y z)';
+          const isWord = (x, word) => kw(x) === word && !ctx.env.has(x);
+          const stop = (x) => (kw(x) in PROPS || kw(x) === 'from' || kw(x) === 'to') && !ctx.env.has(x);
+          let i = 0;
+          const pts = [];
+          let radii = null;
+          const readNums = () => {
+            const vals = [];
+            while (i < w.length && !stop(w[i])) {
+              const v = evalExpr(w[i], ctx.env);
+              if (Array.isArray(v)) vals.push(...v.flat().map(num)); else vals.push(num(v));
+              i++;
+            }
+            return vals;
+          };
+          while (i < w.length) {
+            if (isWord(w[i], pts.length ? 'to' : 'from')) {
+              i++;
+              const v = readNums();
+              if (v.length !== 3) throw new ClayError(`After "${pts.length ? 'to' : 'from'}" come 3 numbers (x y z), not ${v.length}. ${help}`);
+              pts.push(v);
+              continue;
+            }
+            if (isWord(w[i], 'radius')) {
+              i++;
+              radii = readNums();
+              if (!radii.length) throw new ClayError('"radius" needs a value: one for all, two (start and end) or one per point.');
+              continue;
+            }
+            break;
+          }
+          if (pts.length < 2) throw new ClayError(help);
+          radii = radii || [0.1];
+          if (radii.some((r) => !(r > 0))) throw new ClayError('Every radius of a limb must be greater than 0.');
+          let rs;
+          if (radii.length === 1) rs = pts.map(() => radii[0]);
+          else if (radii.length === pts.length) rs = radii;
+          else if (radii.length === 2) {
+            // start and end: in between it changes with the distance along the limb
+            const len = [0];
+            for (let k = 1; k < pts.length; k++) len.push(len[k - 1] + Math.hypot(...[0, 1, 2].map((a) => pts[k][a] - pts[k - 1][a])));
+            const total = len[len.length - 1] || 1;
+            rs = len.map((l) => radii[0] + (radii[1] - radii[0]) * (l / total));
+          } else throw new ClayError(`A limb with ${pts.length} points takes 1, 2 or ${pts.length} radius values, not ${radii.length}.`);
+          const props = readProps(w, i, ctx.env, [...GROUP_PROPS, 'segments']);
+          countShape();
+          const node = makeShape('pipe', props, styleOf(ctx.style, props), s.line);
+          node.dims.radius = rs[0];
+          node.points = pts.map((pt, k) => [pt[0], pt[1], pt[2], rs[k]]);
+          node.limb = true;
           place(node, props);
           push(ctx, node);
           return;

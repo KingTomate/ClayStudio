@@ -536,9 +536,13 @@ check('animals in one line', () => {
   assert(r.nodes[0].position[0] === 3, 'at');
   expectError('dog sice 2', 1, 'Did you mean "size"');
 });
-check('dragon joints can be posed', () => {
-  const r = Clay.run('dragon\npose front_l rotate -40 0 0');
-  assert(r.shapes > 20, 'built');
+check('limb from point to point', () => {
+  const n = firstShape('limb from 0 1 0 to 0 0.5 0.1 to 0 0 0.2 radius 0.12 0.06 color red');
+  assert(n.shape === 'pipe' && n.points.length === 3 && n.points[0][3] === 0.12 && n.points[2][3] === 0.06, JSON.stringify(n.points));
+  assert(Math.abs(n.points[1][3] - 0.09) < 0.01, 'radius in between');
+  assert(firstShape('glied von 0 0 0 bis 1 1 1 radius 0.1').points.length === 2, 'German');
+  expectError('limb from 0 0 0 radius 1', 1, 'limb from');
+  expectError('limb from 0 0 0 to 1 1 radius 1', 1, '3 numbers');
 });
 
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');

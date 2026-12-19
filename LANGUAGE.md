@@ -728,21 +728,33 @@ All parts and their values are listed under **⚙ Parts** in the app. Your own `
 
 ### Animals in one line: `dragon`, `dog`, `cat`, `horse`, `animal`
 
-Complex creatures are ready-made parts too. One line builds a whole dragon with wings, horns, spikes, claws and a long tail – about 70 shapes, already blended softly:
+Realistic creatures are ready-made parts. One line builds a whole dragon with scaly skin, wings, curved horns, teeth, claws, spikes and a long tail:
 
 ```clay
 dragon
-dragon size 0.8 skin #8a1c1c belly #e0b070 wing #2b2b2b wings 80 at 4 0 0 rotate 0 -30 0
-dog at -2 0 1
-cat skin gray at -1 0 2
-horse skin #5a3a22 at -4 0 -2
+dragon size 0.7 skin #7a1c1c belly #d8a860 wing #2b2b2b wings 80 at 5 0 0 rotate 0 -30 0
+horse skin #3a2418 at -3 0 0
+dog at -1 0 2
+cat skin #d0884a at 0 0 2.5
 ```
 
-- They face +z and stand on the floor (y = 0). `size` makes them bigger or smaller.
-- **dragon:** colors `skin`, `belly`, `wing`, `horn`, `eye`; `wings` = how far the wings are raised (0 = flat, 90 = straight up). Its legs are joints you can bend with `pose`: `front_l`, `front_r`, `fknee_l`, `fknee_r`, `hind_l`, `hind_r`, `hknee_l`, `hknee_r`.
-- **dog, cat, horse:** colors `skin`, `belly`, `dark` (nose, ears, hooves).
-- **animal** builds any other four-legged animal from numbers: `length`, `body` (thickness), `legs` (length), `leg` (thickness), `neck`, `tilt` (neck angle), `head`, `snout`, `ear` (0 none, 1 pointy, 2 floppy), `tail`, `curl` (how much the tail bends up), `mane 1`, `hoof 1`. A cow, for example: `animal length 1.2 body 0.42 legs 0.6 leg 0.09 neck 0.2 tilt 20 head 0.24 snout 0.2 ear 1 tail 0.6 curl 0 hoof 1 skin white dark black`.
+- Sizes are real, in meters: the horse is 1.6 m at the withers, the dog 0.6 m, the cat 0.25 m. They face +z and stand on the floor. `size` makes them bigger or smaller.
+- **dragon:** colors `skin`, `belly`, `wing`, `horn`, `eye`; `wings` = how far the wings are raised (0 = flat, 90 = straight up).
+- **horse:** `skin`, `dark` (mane and tail), `hoof`, `white` (the blaze). **dog:** `skin`, `belly`, `dark`. **cat:** the same and `eye`.
+- **animal** builds any other four-legged animal: `length` (of the body), `height` (at the shoulder), `body` (1 = normal thickness), `neck`, `head`, `snout` (1 = normal), `ear` (0 none, 1 pointy, 2 floppy), `tail`, `curl` (tail angle; negative = hanging down), `hoof 1`. A cow: `animal length 1.6 height 1.35 body 1.15 neck 0.3 snout 1.3 ear 1 tail 1.4 curl -60 hoof 1 skin white dark black`.
 - Want to change more? **⚙ Parts** shows their Clay code: copy it into your model and change anything.
+
+### `limb` – a rounded limb that gets thinner
+
+`limb` goes from one point to the next and gets thinner (or thicker) on the way – for legs, necks, tails, horns, fingers and muscles. Inside `smooth` the limbs blend into the body.
+
+```clay
+limb from 0 1 0 to 0 0.5 0.1 radius 0.12 0.06              // two points: start and end radius
+limb from 0 1 0 to 0 0.5 0.1 to 0 0 0.2 radius 0.12 0.05   // more points: the radius changes along the way
+limb from 0 1 0 to 0 0.5 0.1 to 0 0 0.2 radius 0.12 0.08 0.05   // or one radius per point
+```
+
+It is much easier than working out where a `capsule` must stand and how it is turned: just say where the limb starts and ends.
 
 ### `scatter` – many copies on a surface
 
@@ -887,7 +899,7 @@ Clay also understands German. Both can be mixed freely.
 | `array fn from to step` | `reihe funktion von bis schritt` |
 | `joint pose smooth` | `gelenk pose weich` |
 | `bend twist taper section rect` | `biege verdrehe verjüngen querschnitt rechteck` |
-| `on offset aim align ground` | `auf abstand ziel ausrichtung boden` |
+| `on offset aim align ground limb` | `auf abstand ziel ausrichtung boden glied` |
 | `scatter along bevel shell subdivide` | `verteile entlang fase hohl unterteile` |
 | `param use` | `regler nimm` |
 | `and or not` | `und oder nicht` |

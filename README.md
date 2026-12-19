@@ -54,7 +54,8 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
 **Shorter code, animals in one line (1.1.3):**
-- `dragon`, `dog`, `cat`, `horse` – a whole animal in one line (`dragon skin red wings 80 at 3 0 0`), `animal` for any other four-legged animal
+- `dragon`, `horse`, `dog`, `cat` – a whole realistic animal in one line (`dragon skin red wings 80 at 3 0 0`), `animal` for any other four-legged animal
+- `limb from … to … radius 0.12 0.06` – rounded limbs that get thinner, for legs, necks, tails and horns
 - Short forms: `cube 2`, `box 2 1 3`, `sphere 0.5`, `cylinder 0.3 2`; `ground` puts a shape on the floor
 - Values by name for your own commands (`tower h 3 c red`), ready-made parts work without `use`
 - `subtract` with many holes is much faster (100 holes: 0.8 s instead of 5.8 s)

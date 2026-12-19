@@ -553,24 +553,24 @@ end
 plane size 4 color lightgray material matte
 `,
 
-    'Dragons and Animals': `// Whole animals in one line each – ready-made parts with values by name
-dragon wings 60
-dragon size 0.7 skin #8a1c1c belly #e0b070 wing #2b2b2b wings 85 at 4 0 -2 rotate 0 -35 0
+    'Dragons and Animals': `// Realistic animals, one line each – sizes are real (meters)
+dragon wings 55
+dragon size 0.7 skin #7a1c1c belly #d8a860 wing #2b2b2b wings 85 at 5 0 -1.5 rotate 0 -35 0
 
-// Bend a leg: the dragon's legs are joints
-pose front_r rotate 35 0 0
-
-dog at -2.4 0 1.6 rotate 0 25 0
-cat skin gray at -1.1 0 2.6
-horse skin #5a3a22 at -4.2 0 -2.2 rotate 0 40 0
+horse skin #3a2418 at -3.2 0 -0.5 rotate 0 30 0
+dog at -1.6 0 2.2 rotate 0 20 0
+cat skin #d0884a belly #f0d8b8 at -0.6 0 3 rotate 0 -20 0
 
 // Any other four-legged animal: a cow
-animal length 1.2 body 0.42 legs 0.6 leg 0.09 neck 0.2 tilt 20 head 0.24 snout 0.2 ear 1 tail 0.6 curl 0 hoof 1 skin white dark black at 1.5 0 3.2 rotate 0 -60 0
+animal length 1.6 height 1.35 body 1.15 neck 0.3 snout 1.3 ear 1 tail 1.4 curl -60 hoof 1 skin white belly white dark black at 2.5 0 3 rotate 0 -70 0
 
-// Short forms: the first numbers are the size, ground puts it on the floor
-box 1.2 0.6 0.8 ground at -3 0 3.5 color saddlebrown texture wood   // a crate
-sphere 0.25 ground at -2.2 0 3.6 color red                          // a ball
-plane 14 color #6a8a4a texture grass
+// limb: from one point to the next, getting thinner – here a small tree
+smooth 0.05 color #6b4a2b
+  limb from -4.5 0 3 to -4.5 1.2 3 to -4.3 2 3.1 radius 0.18 0.08
+  limb from -4.5 1.1 3 to -5.1 1.8 3.2 radius 0.08 0.03
+end
+sphere 0.6 at -4.4 2.3 3.1 color #3f7a35 scale 1 0.8 1
+plane 16 color #6a8a4a texture grass
 `,
 
     'German': `// Clay versteht auch deutsche Wörter!

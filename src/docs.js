@@ -89,6 +89,7 @@ export const DOCS = {
   aim: { sig: 'aim 0 0 1   or   aim out', doc: 'Points the part\'s up axis in a direction. aim out = away from the surface (with on).' },
   on: { sig: 'on "head"', doc: 'Puts the part onto the surface of a named part (closest point).' },
   offset: { sig: 'offset 0.02', doc: 'Distance above the surface (with on).' },
+  limb: { sig: 'limb from 0 1 0 to 0 0 0.2 radius 0.12 0.06', doc: 'A rounded limb from point to point that gets thinner: legs, necks, tails, horns, fingers. More points: … to x y z to x y z. Radius: one, start and end, or one per point.', snip: 'limb from ${1:0 1 0} to ${2:0 0 0.2} radius ${3:0.12 0.06}' },
   ground: { sig: 'cube 2 ground', doc: 'Puts the shape on the floor: its lowest point goes to y = 0 (or to the y of at). Works when turned too.' },
   profile: { sig: 'profile 0.4 0.05', doc: 'Flat pipe: width and thickness (straps, belts).' },
   facing: { sig: 'facing 0 0 1', doc: 'Which way a flat pipe faces.' },
