@@ -553,6 +553,26 @@ end
 plane size 4 color lightgray material matte
 `,
 
+    'Dragons and Animals': `// Whole animals in one line each – ready-made parts with values by name
+dragon wings 60
+dragon size 0.7 skin #8a1c1c belly #e0b070 wing #2b2b2b wings 85 at 4 0 -2 rotate 0 -35 0
+
+// Bend a leg: the dragon's legs are joints
+pose front_r rotate 35 0 0
+
+dog at -2.4 0 1.6 rotate 0 25 0
+cat skin gray at -1.1 0 2.6
+horse skin #5a3a22 at -4.2 0 -2.2 rotate 0 40 0
+
+// Any other four-legged animal: a cow
+animal length 1.2 body 0.42 legs 0.6 leg 0.09 neck 0.2 tilt 20 head 0.24 snout 0.2 ear 1 tail 0.6 curl 0 hoof 1 skin white dark black at 1.5 0 3.2 rotate 0 -60 0
+
+// Short forms: the first numbers are the size, ground puts it on the floor
+box 1.2 0.6 0.8 ground at -3 0 3.5 color saddlebrown texture wood   // a crate
+sphere 0.25 ground at -2.2 0 3.6 color red                          // a ball
+plane 14 color #6a8a4a texture grass
+`,
+
     'German': `// Clay versteht auch deutsche Wörter!
 // Ein Leuchtturm auf einer Insel – alles auf Deutsch geschrieben.
 

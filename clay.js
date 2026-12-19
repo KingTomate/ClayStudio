@@ -39,7 +39,7 @@
 
   // Property -> [min, max] values
   const PROPS = {
-    at: [3, 3], rotate: [1, 3], scale: [1, 3], size: [1, 3],
+    at: [3, 3], rotate: [1, 3], scale: [1, 3], size: [1, 3], ground: [0, 0],
     radius: [1, 1], height: [1, 1], width: [1, 1], depth: [1, 1],
     tube: [1, 1], top: [1, 1], segments: [1, 1], round: [1, 1],
     color: [1, 3], material: [1, 1], opacity: [1, 1], texture: [1, 3],
@@ -112,7 +112,7 @@
     verteile: 'scatter', streue: 'scatter', entlang: 'along', fase: 'bevel', abrunden_kanten: 'bevel', hohl: 'shell',
     'hülle': 'shell', huelle: 'shell', unterteile: 'subdivide', glätte: 'subdivide', glaette: 'subdivide',
     regler: 'param', parameter: 'param', nimm: 'use', benutze: 'use',
-    auf: 'on', abstand: 'offset', flach: 'profile', zeigt: 'facing', detail: 'detail', deckel: 'caps',
+    boden: 'ground', auf: 'on', abstand: 'offset', flach: 'profile', zeigt: 'facing', detail: 'detail', deckel: 'caps',
   };
 
   // Ready-made surface patterns:  texture wood  ·  texture brick 0.5  ·  texture checker 1 white
@@ -1935,6 +1935,388 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
   // ---------------------------------------------------------------------------
 
   const LIBRARY = {
+    dragon: { doc: 'Dragon with wings, horns, spikes and a long tail, facing +z (about 4 long). skin, belly, wing, horn and eye are colors; wings = how far the wings are raised (0 = flat, 90 = straight up). Joints for pose: front_l, front_r, fknee_l, fknee_r, hind_l, hind_r, hknee_l, hknee_r', src: `
+define dragon size=1 skin="#2f7d3a" belly="#d8c27a" wing="#8a2b2b" horn="ivory" eye="gold" wings=45
+  group scale size
+    // Body, neck, head, tail and legs blend into one
+    smooth 0.12 detail 96
+      sphere radius 0.6 at 0 1.25 0.3 scale 1 0.95 1.1 color skin name "chest"
+      sphere radius 0.55 at 0 1.2 -0.35 scale 1 0.9 1.25 color skin
+      sphere radius 0.45 at 0 1.0 0.1 scale 0.9 0.7 1.5 color belly
+      // neck: thick at the body, thin at the head, an S-curve
+      pipe radius 0.2 color skin
+        point 0 1.45 0.6 0.34
+        point 0 1.85 0.95 0.24
+        point 0 2.15 1.0 0.19
+        point 0 2.35 1.15 0.17
+      end
+      pipe radius 0.1 color belly
+        point 0 1.3 0.85 0.24
+        point 0 1.75 1.1 0.16
+        point 0 2.08 1.15 0.12
+      end
+      // head
+      sphere radius 0.28 at 0 2.4 1.22 scale 1 0.85 1.1 color skin name "head"
+      box width 0.34 height 0.2 depth 0.6 round 0.09 at 0 2.34 1.6 color skin
+      box width 0.3 height 0.09 depth 0.5 round 0.04 at 0 2.2 1.52 rotate 8 0 0 color belly
+      sphere radius 0.08 at 0.12 2.48 1.4 color skin
+      sphere radius 0.08 at -0.12 2.48 1.4 color skin
+      // tail: gets thin, swings to the side
+      pipe radius 0.1 color skin
+        repeat 13 as i
+          let t = i / 12
+          point (sin(t * 220) * 0.6 * t) (1.1 - t * 0.9 + sin(t * 180) * 0.12) (-0.75 - t * 2.4) (0.38 * (1 - t) + 0.025)
+        end
+      end
+      // legs
+      repeat side in [-1, 1]
+        joint (if(side < 0, "front_l", "front_r")) at (side * 0.36) 1.1 0.5
+          capsule radius 0.15 height 0.6 at 0 -0.25 0 color skin
+          joint (if(side < 0, "fknee_l", "fknee_r")) at 0 -0.55 0
+            capsule radius 0.11 height 0.5 at 0 -0.22 0 color skin
+            sphere radius 0.15 at 0 -0.47 0.07 scale 1 0.45 1.35 color skin
+          end
+        end
+        joint (if(side < 0, "hind_l", "hind_r")) at (side * 0.42) 1.15 -0.45
+          sphere radius 0.3 at 0 -0.1 0.05 scale 0.75 1.1 1.1 color skin
+          capsule radius 0.17 height 0.6 at 0 -0.3 0.1 color skin
+          joint (if(side < 0, "hknee_l", "hknee_r")) at 0 -0.6 0.15
+            capsule radius 0.12 height 0.55 at 0 -0.22 -0.1 color skin
+            sphere radius 0.17 at 0 -0.52 0.02 scale 1 0.45 1.4 color skin
+          end
+        end
+      end
+    end
+    pose front_l rotate -10 0 0
+    pose front_r rotate 15 0 0
+    pose fknee_l rotate -15 0 0
+    pose fknee_r rotate -25 0 0
+    // claws
+    repeat side in [-1, 1]
+      repeat c in [-1, 0, 1]
+        cone radius 0.035 height 0.14 at (side * 0.36 + c * 0.07) 0.05 (0.72 + abs(c) * -0.03) rotate 100 (c * 15) 0 color horn
+        cone radius 0.04 height 0.16 at (side * 0.42 + c * 0.08) 0.05 (-0.05 + abs(c) * -0.03) rotate 100 (c * 15) 0 color horn
+      end
+    end
+    // eyes, nostrils, horns
+    mirror x
+      sphere radius 0.065 at 0.17 2.47 1.37 color eye material glow
+      sphere radius 0.03 at 0.2 2.48 1.41 scale 0.5 1 0.5 color black material shiny
+      sphere radius 0.025 at 0.08 2.42 1.88 color black
+      cone radius 0.07 height 0.5 at 0.13 2.66 1.02 rotate -60 0 -12 color horn
+      cone radius 0.045 height 0.28 at 0.25 2.45 1.05 rotate -75 0 -45 color horn
+    end
+    // spikes on the neck, back and tail
+    repeat 7 as i
+      let t = i / 6
+      cone radius (0.06 + t * 0.03) height (0.16 + t * 0.1) at 0 (2.55 - t * 0.95 + t * t * 0.1) (1.0 - t * 0.55) rotate (-35 + t * 20) 0 0 color horn
+    end
+    repeat 4 as i
+      cone radius 0.09 height 0.26 at 0 (1.82 - i * 0.04) (0.15 - i * 0.28) rotate -15 0 0 color horn
+    end
+    repeat 10 as i
+      let t = (i + 1) / 13
+      cone radius (0.08 * (1 - t) + 0.02) height (0.25 * (1 - t) + 0.05) at (sin(t * 220) * 0.6 * t) (1.1 - t * 0.9 + sin(t * 180) * 0.12 + 0.36 * (1 - t)) (-0.75 - t * 2.4) rotate -20 0 0 color horn
+    end
+    // wings: thin membrane with bones, raised by "wings" degrees
+    mirror x
+      group at 0.3 1.6 0 rotate 0 0 wings
+        group rotate 90 0 0 scale 1.35
+          extrude depth 0.025 color wing
+            point 0 0.15
+            point 0.5 0.3
+            point 1.7 0.1
+            point 1.45 -0.15
+            point 1.5 -0.5
+            point 1.15 -0.5
+            point 1.15 -0.9
+            point 0.8 -0.62
+            point 0.6 -1.0
+            point 0.3 -0.6
+            point 0 -0.75
+          end
+          pipe radius 0.04 color skin
+            point 0 0.15 0
+            point 0.5 0.3 0
+            point 1.7 0.1 0
+          end
+          repeat p in [[1.5, -0.5], [1.15, -0.9], [0.6, -1.0]]
+            pipe radius 0.022 color skin
+              point 0.5 0.3 0
+              point (p[0]) (p[1]) 0
+            end
+          end
+        end
+      end
+    end
+  end
+end
+` },
+    animal: { doc: 'Any four-legged animal, facing +z: length, body (thickness), legs (length), leg (thickness), neck, tilt (neck angle), head, snout, ear (0 none, 1 pointy, 2 floppy), tail, curl (tail angle), mane 1, hoof 1. Colors: skin, belly, dark. Joints: leg0…leg3, knee0…knee3', src: `
+define animal size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e" eye="#222222" length=1 body=0.3 legs=0.55 leg=0.08 neck=0.35 tilt=40 head=0.2 snout=0.22 ear=1 tail=0.6 curl=60 mane=0 hoof=0
+  group scale size
+    let top = legs + body * 0.9
+    let nx = 0
+    let ny = top + body * 0.4 + sin(tilt) * neck
+    let nz = length / 2 + cos(tilt) * neck
+    smooth (body * 0.4) detail 96
+      capsule radius body height length at 0 top 0 rotate 90 0 0 scale 1 0.95 1 color skin name "body"
+      sphere radius (body * 0.7) at 0 (top - body * 0.42) (length * 0.1) scale 0.9 0.6 1.6 color belly
+      sphere radius (body * 1.05) at 0 (top + body * 0.05) (length * 0.35) color skin
+      // neck
+      pipe radius 0.1 color skin
+        point 0 (top + body * 0.1) (length * 0.4) (body * 0.75)
+        point 0 (ny - head * 0.2) (nz - head * 0.3) (max(head * 0.6, body * 0.5))
+      end
+      // head with snout
+      sphere radius head at 0 ny nz color skin name "head"
+      capsule radius (head * 0.55) height (snout + head * 0.6) at 0 (ny - head * 0.3) (nz + snout * 0.6 + head * 0.25) rotate (90 + tilt * 0.3) 0 0 color skin
+      // legs: thigh and shin
+      repeat i in [0, 1, 2, 3]
+        let sx = if(i % 2 == 0, -1, 1)
+        let sz = if(i < 2, length * 0.36, -length * 0.4)
+        joint ("leg" + i) at (sx * body * 0.6) (legs + body * 0.2) sz
+          sphere radius (leg * if(i < 2, 2, 2.6)) at 0 (legs * 0.05) 0 scale 0.8 1.4 1.1 color skin
+          capsule radius (leg * if(i < 2, 1.3, 1.6)) height (legs * 0.6) at 0 (-legs * 0.25) 0 color skin
+          joint ("knee" + i) at 0 (-legs * 0.55) 0
+            capsule radius leg height (legs * 0.62) at 0 (-legs * 0.24) 0 color skin
+            sphere radius (leg * 1.25) at 0 (-legs * 0.53) (leg * 0.4) scale 1 0.6 1.35 color if(hoof, dark, skin)
+          end
+        end
+      end
+      // tail
+      pipe radius 0.05 color skin
+        repeat 9 as k
+          let t = k / 8
+          point 0 (top + body * 0.35 + sin(t * curl) * tail * 0.7 - (1 - cos(t * 90)) * tail * 0.25 * (1 - curl / 180)) (-length * 0.5 - body * 0.3 - sin(t * 90) * tail * 0.55 + sin(t * curl) * tail * 0.1) (leg * (1.1 - t * 0.7))
+        end
+      end
+    end
+    // eyes and nose
+    mirror x
+      sphere radius (head * 0.17) at (head * 0.45) (ny + head * 0.25) (nz + head * 0.75) color eye material shiny
+    end
+    sphere radius (head * 0.2) at 0 (ny - head * 0.12 - snout * 0.25) (nz + snout + head * 0.75) scale 1.3 0.9 1 color dark material shiny
+    // ears: 1 = pointy, 2 = floppy
+    mirror x
+      if ear == 1
+        cone radius (head * 0.35) height (head * 0.8) at (head * 0.55) (ny + head * 0.9) (nz - head * 0.15) rotate -10 0 -20 scale 1 1 0.4 color skin
+      end
+      if ear == 2
+        sphere radius (head * 0.5) at (head * 0.95) (ny - head * 0.15) (nz - head * 0.1) rotate 0 0 -20 scale 0.3 1.2 0.75 color dark
+      end
+    end
+    // mane (horses)
+    if mane
+      repeat 8 as k
+        let t = k / 7
+        box width (head * 0.25) height (head * 0.9) depth (head * 0.5) round 0.03 at 0 (top + body * 0.6 + t * (ny - top - body * 0.2)) (length * 0.3 + t * (nz - length * 0.3 - head * 0.6)) rotate (-tilt) 0 0 color dark
+      end
+    end
+  end
+end
+` },
+    dog: { doc: 'Dog with floppy ears (made with animal). Colors: skin, belly, dark', src: `
+define animal size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e" eye="#222222" length=1 body=0.3 legs=0.55 leg=0.08 neck=0.35 tilt=40 head=0.2 snout=0.22 ear=1 tail=0.6 curl=60 mane=0 hoof=0
+  group scale size
+    let top = legs + body * 0.9
+    let nx = 0
+    let ny = top + body * 0.4 + sin(tilt) * neck
+    let nz = length / 2 + cos(tilt) * neck
+    smooth (body * 0.4) detail 96
+      capsule radius body height length at 0 top 0 rotate 90 0 0 scale 1 0.95 1 color skin name "body"
+      sphere radius (body * 0.7) at 0 (top - body * 0.42) (length * 0.1) scale 0.9 0.6 1.6 color belly
+      sphere radius (body * 1.05) at 0 (top + body * 0.05) (length * 0.35) color skin
+      // neck
+      pipe radius 0.1 color skin
+        point 0 (top + body * 0.1) (length * 0.4) (body * 0.75)
+        point 0 (ny - head * 0.2) (nz - head * 0.3) (max(head * 0.6, body * 0.5))
+      end
+      // head with snout
+      sphere radius head at 0 ny nz color skin name "head"
+      capsule radius (head * 0.55) height (snout + head * 0.6) at 0 (ny - head * 0.3) (nz + snout * 0.6 + head * 0.25) rotate (90 + tilt * 0.3) 0 0 color skin
+      // legs: thigh and shin
+      repeat i in [0, 1, 2, 3]
+        let sx = if(i % 2 == 0, -1, 1)
+        let sz = if(i < 2, length * 0.36, -length * 0.4)
+        joint ("leg" + i) at (sx * body * 0.6) (legs + body * 0.2) sz
+          sphere radius (leg * if(i < 2, 2, 2.6)) at 0 (legs * 0.05) 0 scale 0.8 1.4 1.1 color skin
+          capsule radius (leg * if(i < 2, 1.3, 1.6)) height (legs * 0.6) at 0 (-legs * 0.25) 0 color skin
+          joint ("knee" + i) at 0 (-legs * 0.55) 0
+            capsule radius leg height (legs * 0.62) at 0 (-legs * 0.24) 0 color skin
+            sphere radius (leg * 1.25) at 0 (-legs * 0.53) (leg * 0.4) scale 1 0.6 1.35 color if(hoof, dark, skin)
+          end
+        end
+      end
+      // tail
+      pipe radius 0.05 color skin
+        repeat 9 as k
+          let t = k / 8
+          point 0 (top + body * 0.35 + sin(t * curl) * tail * 0.7 - (1 - cos(t * 90)) * tail * 0.25 * (1 - curl / 180)) (-length * 0.5 - body * 0.3 - sin(t * 90) * tail * 0.55 + sin(t * curl) * tail * 0.1) (leg * (1.1 - t * 0.7))
+        end
+      end
+    end
+    // eyes and nose
+    mirror x
+      sphere radius (head * 0.17) at (head * 0.45) (ny + head * 0.25) (nz + head * 0.75) color eye material shiny
+    end
+    sphere radius (head * 0.2) at 0 (ny - head * 0.12 - snout * 0.25) (nz + snout + head * 0.75) scale 1.3 0.9 1 color dark material shiny
+    // ears: 1 = pointy, 2 = floppy
+    mirror x
+      if ear == 1
+        cone radius (head * 0.35) height (head * 0.8) at (head * 0.55) (ny + head * 0.9) (nz - head * 0.15) rotate -10 0 -20 scale 1 1 0.4 color skin
+      end
+      if ear == 2
+        sphere radius (head * 0.5) at (head * 0.95) (ny - head * 0.15) (nz - head * 0.1) rotate 0 0 -20 scale 0.3 1.2 0.75 color dark
+      end
+    end
+    // mane (horses)
+    if mane
+      repeat 8 as k
+        let t = k / 7
+        box width (head * 0.25) height (head * 0.9) depth (head * 0.5) round 0.03 at 0 (top + body * 0.6 + t * (ny - top - body * 0.2)) (length * 0.3 + t * (nz - length * 0.3 - head * 0.6)) rotate (-tilt) 0 0 color dark
+      end
+    end
+  end
+end
+define dog size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e"
+  use animal size size skin skin belly belly dark dark length 0.9 body 0.28 legs 0.5 leg 0.075 neck 0.3 tilt 45 head 0.21 snout 0.2 ear 2 tail 0.45 curl 120
+end
+` },
+    cat: { doc: 'Cat with pointy ears and a long tail (made with animal). Colors: skin, belly, dark', src: `
+define animal size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e" eye="#222222" length=1 body=0.3 legs=0.55 leg=0.08 neck=0.35 tilt=40 head=0.2 snout=0.22 ear=1 tail=0.6 curl=60 mane=0 hoof=0
+  group scale size
+    let top = legs + body * 0.9
+    let nx = 0
+    let ny = top + body * 0.4 + sin(tilt) * neck
+    let nz = length / 2 + cos(tilt) * neck
+    smooth (body * 0.4) detail 96
+      capsule radius body height length at 0 top 0 rotate 90 0 0 scale 1 0.95 1 color skin name "body"
+      sphere radius (body * 0.7) at 0 (top - body * 0.42) (length * 0.1) scale 0.9 0.6 1.6 color belly
+      sphere radius (body * 1.05) at 0 (top + body * 0.05) (length * 0.35) color skin
+      // neck
+      pipe radius 0.1 color skin
+        point 0 (top + body * 0.1) (length * 0.4) (body * 0.75)
+        point 0 (ny - head * 0.2) (nz - head * 0.3) (max(head * 0.6, body * 0.5))
+      end
+      // head with snout
+      sphere radius head at 0 ny nz color skin name "head"
+      capsule radius (head * 0.55) height (snout + head * 0.6) at 0 (ny - head * 0.3) (nz + snout * 0.6 + head * 0.25) rotate (90 + tilt * 0.3) 0 0 color skin
+      // legs: thigh and shin
+      repeat i in [0, 1, 2, 3]
+        let sx = if(i % 2 == 0, -1, 1)
+        let sz = if(i < 2, length * 0.36, -length * 0.4)
+        joint ("leg" + i) at (sx * body * 0.6) (legs + body * 0.2) sz
+          sphere radius (leg * if(i < 2, 2, 2.6)) at 0 (legs * 0.05) 0 scale 0.8 1.4 1.1 color skin
+          capsule radius (leg * if(i < 2, 1.3, 1.6)) height (legs * 0.6) at 0 (-legs * 0.25) 0 color skin
+          joint ("knee" + i) at 0 (-legs * 0.55) 0
+            capsule radius leg height (legs * 0.62) at 0 (-legs * 0.24) 0 color skin
+            sphere radius (leg * 1.25) at 0 (-legs * 0.53) (leg * 0.4) scale 1 0.6 1.35 color if(hoof, dark, skin)
+          end
+        end
+      end
+      // tail
+      pipe radius 0.05 color skin
+        repeat 9 as k
+          let t = k / 8
+          point 0 (top + body * 0.35 + sin(t * curl) * tail * 0.7 - (1 - cos(t * 90)) * tail * 0.25 * (1 - curl / 180)) (-length * 0.5 - body * 0.3 - sin(t * 90) * tail * 0.55 + sin(t * curl) * tail * 0.1) (leg * (1.1 - t * 0.7))
+        end
+      end
+    end
+    // eyes and nose
+    mirror x
+      sphere radius (head * 0.17) at (head * 0.45) (ny + head * 0.25) (nz + head * 0.75) color eye material shiny
+    end
+    sphere radius (head * 0.2) at 0 (ny - head * 0.12 - snout * 0.25) (nz + snout + head * 0.75) scale 1.3 0.9 1 color dark material shiny
+    // ears: 1 = pointy, 2 = floppy
+    mirror x
+      if ear == 1
+        cone radius (head * 0.35) height (head * 0.8) at (head * 0.55) (ny + head * 0.9) (nz - head * 0.15) rotate -10 0 -20 scale 1 1 0.4 color skin
+      end
+      if ear == 2
+        sphere radius (head * 0.5) at (head * 0.95) (ny - head * 0.15) (nz - head * 0.1) rotate 0 0 -20 scale 0.3 1.2 0.75 color dark
+      end
+    end
+    // mane (horses)
+    if mane
+      repeat 8 as k
+        let t = k / 7
+        box width (head * 0.25) height (head * 0.9) depth (head * 0.5) round 0.03 at 0 (top + body * 0.6 + t * (ny - top - body * 0.2)) (length * 0.3 + t * (nz - length * 0.3 - head * 0.6)) rotate (-tilt) 0 0 color dark
+      end
+    end
+  end
+end
+define cat size=1 skin="#e0954a" belly="#f6e3c8" dark="#6b3a1a"
+  use animal size (size * 0.7) skin skin belly belly dark dark length 0.85 body 0.22 legs 0.42 leg 0.055 neck 0.18 tilt 55 head 0.19 snout 0.07 ear 1 tail 0.9 curl 150
+end
+` },
+    horse: { doc: 'Horse with mane and hooves (made with animal). Colors: skin, belly, dark', src: `
+define animal size=1 skin="#b5835a" belly="#e8d2b0" dark="#3b2a1e" eye="#222222" length=1 body=0.3 legs=0.55 leg=0.08 neck=0.35 tilt=40 head=0.2 snout=0.22 ear=1 tail=0.6 curl=60 mane=0 hoof=0
+  group scale size
+    let top = legs + body * 0.9
+    let nx = 0
+    let ny = top + body * 0.4 + sin(tilt) * neck
+    let nz = length / 2 + cos(tilt) * neck
+    smooth (body * 0.4) detail 96
+      capsule radius body height length at 0 top 0 rotate 90 0 0 scale 1 0.95 1 color skin name "body"
+      sphere radius (body * 0.7) at 0 (top - body * 0.42) (length * 0.1) scale 0.9 0.6 1.6 color belly
+      sphere radius (body * 1.05) at 0 (top + body * 0.05) (length * 0.35) color skin
+      // neck
+      pipe radius 0.1 color skin
+        point 0 (top + body * 0.1) (length * 0.4) (body * 0.75)
+        point 0 (ny - head * 0.2) (nz - head * 0.3) (max(head * 0.6, body * 0.5))
+      end
+      // head with snout
+      sphere radius head at 0 ny nz color skin name "head"
+      capsule radius (head * 0.55) height (snout + head * 0.6) at 0 (ny - head * 0.3) (nz + snout * 0.6 + head * 0.25) rotate (90 + tilt * 0.3) 0 0 color skin
+      // legs: thigh and shin
+      repeat i in [0, 1, 2, 3]
+        let sx = if(i % 2 == 0, -1, 1)
+        let sz = if(i < 2, length * 0.36, -length * 0.4)
+        joint ("leg" + i) at (sx * body * 0.6) (legs + body * 0.2) sz
+          sphere radius (leg * if(i < 2, 2, 2.6)) at 0 (legs * 0.05) 0 scale 0.8 1.4 1.1 color skin
+          capsule radius (leg * if(i < 2, 1.3, 1.6)) height (legs * 0.6) at 0 (-legs * 0.25) 0 color skin
+          joint ("knee" + i) at 0 (-legs * 0.55) 0
+            capsule radius leg height (legs * 0.62) at 0 (-legs * 0.24) 0 color skin
+            sphere radius (leg * 1.25) at 0 (-legs * 0.53) (leg * 0.4) scale 1 0.6 1.35 color if(hoof, dark, skin)
+          end
+        end
+      end
+      // tail
+      pipe radius 0.05 color skin
+        repeat 9 as k
+          let t = k / 8
+          point 0 (top + body * 0.35 + sin(t * curl) * tail * 0.7 - (1 - cos(t * 90)) * tail * 0.25 * (1 - curl / 180)) (-length * 0.5 - body * 0.3 - sin(t * 90) * tail * 0.55 + sin(t * curl) * tail * 0.1) (leg * (1.1 - t * 0.7))
+        end
+      end
+    end
+    // eyes and nose
+    mirror x
+      sphere radius (head * 0.17) at (head * 0.45) (ny + head * 0.25) (nz + head * 0.75) color eye material shiny
+    end
+    sphere radius (head * 0.2) at 0 (ny - head * 0.12 - snout * 0.25) (nz + snout + head * 0.75) scale 1.3 0.9 1 color dark material shiny
+    // ears: 1 = pointy, 2 = floppy
+    mirror x
+      if ear == 1
+        cone radius (head * 0.35) height (head * 0.8) at (head * 0.55) (ny + head * 0.9) (nz - head * 0.15) rotate -10 0 -20 scale 1 1 0.4 color skin
+      end
+      if ear == 2
+        sphere radius (head * 0.5) at (head * 0.95) (ny - head * 0.15) (nz - head * 0.1) rotate 0 0 -20 scale 0.3 1.2 0.75 color dark
+      end
+    end
+    // mane (horses)
+    if mane
+      repeat 8 as k
+        let t = k / 7
+        box width (head * 0.25) height (head * 0.9) depth (head * 0.5) round 0.03 at 0 (top + body * 0.6 + t * (ny - top - body * 0.2)) (length * 0.3 + t * (nz - length * 0.3 - head * 0.6)) rotate (-tilt) 0 0 color dark
+      end
+    end
+  end
+end
+define horse size=1 skin="#7a4a2a" belly="#9a6440" dark="#2a1a10"
+  use animal size (size * 1.6) skin skin belly belly dark dark length 1.1 body 0.3 legs 0.95 leg 0.06 neck 0.55 tilt 55 head 0.17 snout 0.38 ear 1 tail 0.7 curl 20 mane 1 hoof 1
+end
+` },
     wheel: { doc: 'Car or bike wheel, standing up, axle along x. style "star", "y" or "disc"; tread = number of tyre grooves (0 = smooth); brake 1 = brake disc and caliper. The spokes face -x, the brake +x: for wheels on the other side use rotate 0 180 0', src: `
 define wheel radius=0.5 width=0.25 spokes=6 style="star" tread=0 brake=0 caliper="red" rim="silver"
   group rotate 0 0 90
@@ -2106,6 +2488,51 @@ end` },
     if (props.opacity) s.opacity = Math.max(0, Math.min(1, props.opacity[0]));
     if (props.texture) s.texture = props.texture.name === 'none' ? null : props.texture;
     return s;
+  }
+
+  // Short form for sizes:  cube 2  ·  box 2 1 3  ·  sphere 0.5  ·  cylinder 0.3 2  ·  torus 1 0.2
+  const SHORT_SIZES = {
+    cube: [['size'], ['width', 'height', 'depth']], box: [['size'], ['width', 'height', 'depth']],
+    sphere: [['radius']], gem: [['radius']],
+    cylinder: [['radius'], ['radius', 'height']], cone: [['radius'], ['radius', 'height']], capsule: [['radius'], ['radius', 'height']],
+    torus: [['radius'], ['radius', 'tube']], pyramid: [['size'], ['width', 'height']], plane: [['size'], ['width', 'depth']],
+    text: [['size']],
+  };
+  const SHORT_HELP = {
+    cube: 'cube 2  or  cube 2 1 3 (width height depth)', box: 'box 2  or  box 2 1 3 (width height depth)',
+    sphere: 'sphere 0.5 (radius)', gem: 'gem 0.5 (radius)', cylinder: 'cylinder 0.3 2 (radius height)', cone: 'cone 0.3 1 (radius height)',
+    capsule: 'capsule 0.3 1 (radius height)', torus: 'torus 1 0.2 (radius tube)', pyramid: 'pyramid 1 2 (width height)',
+    plane: 'plane 4  or  plane 4 6 (width depth)', text: 'text "Hi" 0.5 (size)',
+  };
+  function shortSize(shape, vals, props) {
+    const forms = SHORT_SIZES[shape];
+    const form = forms && forms.find((f) => f.length === vals.length);
+    if (!form) throw new ClayError(forms ? `"${shape}" with values in front works like this:  ${SHORT_HELP[shape]}` : `"${shape}" doesn't take values in front.`);
+    form.forEach((name, i) => { if (!props[name]) props[name] = [vals[i]]; });
+  }
+
+  // ground: moves a shape up or down so its lowest point is at y = 0 (or at the y of "at")
+  function putOnGround(node) {
+    const d = node.dims;
+    let h;
+    switch (node.shape) {
+      case 'cube': case 'box': h = [d.width / 2, d.height / 2, d.depth / 2]; break;
+      case 'sphere': case 'gem': h = [d.radius, d.radius, d.radius]; break;
+      case 'cylinder': { const r = Math.max(d.radius, d.top ?? d.radius); h = [r, d.height / 2, r]; break; }
+      case 'cone': case 'capsule': h = [d.radius, d.height / 2, d.radius]; break;
+      case 'pyramid': h = [d.width * 0.71, d.height / 2, d.width * 0.71]; break;
+      case 'torus': h = [d.radius + d.tube, d.tube, d.radius + d.tube]; break;
+      case 'plane': h = [d.width / 2, 0, d.depth / 2]; break;
+      case 'text': h = [d.size * 0.31 * (node.text || 'x').length, d.size / 2, d.depth / 2]; break;
+      default: throw new ClayError(`"ground" doesn't work with "${node.shape}" yet.`);
+    }
+    const R = Mat.rot3(node.rotation);
+    let low = Infinity;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+      const c = [sx * h[0] * node.scale[0], sy * h[1] * node.scale[1], sz * h[2] * node.scale[2]];
+      low = Math.min(low, R[1][0] * c[0] + R[1][1] * c[1] + R[1][2] * c[2]);
+    }
+    node.position[1] -= low;
   }
 
   function makeShape(shape, props, style, line) {
@@ -2404,10 +2831,24 @@ end` },
             if (!content.trim()) throw new ClayError('The text is empty.');
             start = 1;
           }
-          const props = readProps(s.words, start, ctx.env, allowed);
+          // Short form: the first values are the size   cube 2 · sphere 0.5 · cylinder 0.3 2
+          const lead = [];
+          while (start < s.words.length) {
+            const w = s.words[start];
+            if (kw(w) in PROPS || (isIdent(w) && !ctx.env.has(w))) break;
+            const v = evalExpr(w, ctx.env);
+            if (Array.isArray(v)) lead.push(...v.flat().map(num)); else lead.push(num(v));
+            start++;
+          }
+          const props = readProps(s.words, start, ctx.env, [...allowed, 'ground']);
+          if (lead.length) shortSize(s.shape, lead, props);
           countShape();
           const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
           if (content !== null) node.text = content;
+          if (props.ground) {
+            if (props.on) throw new ClayError('"ground" and "on" don\'t go together: "on" already puts the shape on a surface.');
+            putOnGround(node);
+          }
           if (props.align) node.dims.align = props.align;
           if (props.facing) {
             if (props.facing.length !== 3) throw new ClayError('"facing" needs a direction with 3 values, e.g.  facing 0 1 0  (text lying flat, readable from above)');
@@ -2665,9 +3106,22 @@ end` },
           addSection(ctx, pts, props);
           return;
         }
-        case 'call': {
+        case 'call':
+        case 'use': {
+          // Own commands (define) and ready-made parts (library) work the same way:
+          //   tower 5 "red"            values in order
+          //   tower h 5 c red          or by name (a color may be written without quotes)
+          //   dragon wings 70 at 2 0 0 a ready-made part needs no "use"
           const holder = ctx.env.lookup('@' + s.name.toLowerCase());
-          if (!holder) {
+          let def = holder ? holder.vars.get('@' + s.name.toLowerCase()) : null;
+          if (!def) {
+            try { def = libraryDef(s.name); } catch (err) { if (!(err instanceof ClayError)) throw err; def = null; }
+          }
+          if (!def) {
+            if (s.k === 'use') {
+              const names = partNames(ctx.env);
+              throw new ClayError(`There is no part "${s.name}".${suggest(s.name.toLowerCase(), names)} Parts: ${names.join(', ')}.`);
+            }
             const defs = [];
             for (let e = ctx.env; e; e = e.parent) for (const key of e.vars.keys()) if (key.startsWith('@')) defs.push(e.vars.get(key).name);
             // A define with this name somewhere else (inside another block) is not visible here
@@ -2675,57 +3129,56 @@ end` },
             const look = (list) => { for (const st of list || []) { if (hidden) return; if (st.k === 'define' && st.name.toLowerCase() === s.name.toLowerCase()) hidden = st; look(st.body); look(st.elseBody); } };
             look(state.ast);
             if (hidden) throw new ClayError(`"${s.name}" is defined in line ${hidden.line}, but inside another block, so it can't be used here. Move "define ${hidden.name}" out of that block (for example to the top level).`);
-            throw new ClayError(`I don't know the command "${s.name}".${suggest(s.name, [...SHAPES, ...STATEMENT_WORDS, ...BLOCK_WORDS, ...Object.keys(ALIASES), ...defs])}`);
+            throw new ClayError(`I don't know the command "${s.name}".${suggest(s.name, [...SHAPES, ...STATEMENT_WORDS, ...BLOCK_WORDS, ...Object.keys(ALIASES), ...defs, ...Object.keys(LIBRARY)])}`);
           }
-          const def = holder.vars.get('@' + s.name.toLowerCase());
-          let i = 0;
-          const args = [];
-          while (i < s.words.length && args.length < def.params.length) {
-            const w = s.words[i];
-            if (kw(w) in PROPS && !ctx.env.has(w)) break;
-            args.push(w);
-            i++;
-          }
-          const required = def.params.filter((prm) => prm.def === null).length;
-          if (args.length < required) {
-            const names = def.params.map((prm) => (prm.def === null ? prm.name : `${prm.name}=${prm.def}`)).join(', ');
-            throw new ClayError(`"${def.name}" needs at least ${required} value(s) (${names}), but got ${args.length}.`);
-          }
-          const values = args.map((a) => evalExpr(a, ctx.env));
-          for (let d = args.length; d < def.params.length; d++) values.push(evalExpr(def.params[d].def, def.env));
-          instance(def, values, s.words, i, ctx, s);
-          return;
-        }
-        case 'use': {
-          const holder = ctx.env.lookup('@' + s.name.toLowerCase());
-          const def = holder ? holder.vars.get('@' + s.name.toLowerCase()) : libraryDef(s.name);
-          if (!def) {
-            const names = partNames(ctx.env);
-            throw new ClayError(`There is no part "${s.name}".${suggest(s.name.toLowerCase(), names)} Parts: ${names.join(', ')}.`);
-          }
+          // A value for a text parameter (a color) may be a bare word or #hex
+          const argValue = (w, prm) => {
+            const str = typeof prm.def === 'string' && /^["']/.test(prm.def.trim());
+            if (str && typeof w === 'string' && (/^#[0-9a-f]{3,8}$/i.test(w) || (isIdent(w) && !ctx.env.has(w)))) return w;
+            return evalExpr(w, ctx.env);
+          };
           const values = def.params.map(() => undefined);
-          let i = 0;
+          const byName = (w) => (typeof w === 'string' && (s.k === 'use' || !ctx.env.has(w)) ? def.params.findIndex((prm) => prm.name.toLowerCase() === w.toLowerCase()) : -1);
+          let i = 0, pos = 0, named = false;
           while (i < s.words.length) {
             const w = s.words[i];
-            const idx = def.params.findIndex((prm) => prm.name.toLowerCase() === w.toLowerCase());
-            if (idx < 0) break;
-            if (i + 1 >= s.words.length) throw new ClayError(`A value is missing after "${w}".`);
-            values[idx] = evalExpr(s.words[i + 1], ctx.env);
-            i += 2;
+            const idx = byName(w);
+            if (idx >= 0 && i + 1 < s.words.length) {
+              values[idx] = argValue(s.words[i + 1], def.params[idx]);
+              named = true;
+              i += 2;
+              continue;
+            }
+            // values in order (only for own commands, and only before the first name)
+            const strParam = pos < def.params.length && typeof def.params[pos].def === 'string' && /^["']/.test(def.params[pos].def.trim());
+            const unknownWord = typeof w === 'string' && isIdent(w) && !ctx.env.has(w) && !strParam;
+            if (s.k === 'call' && !named && pos < def.params.length && !unknownWord && !(kw(w) in PROPS && !ctx.env.has(w))) {
+              values[pos] = argValue(w, def.params[pos]);
+              pos++;
+              i++;
+              continue;
+            }
+            break;
           }
           if (i < s.words.length && !(kw(s.words[i]) in PROPS)) {
             const own = def.params.map((prm) => prm.name);
-            throw new ClayError(`"${def.name}" has no value "${s.words[i]}".${suggest(s.words[i].toLowerCase(), own)} Its values: ${own.join(', ') || 'none'}.`);
+            if (s.k === 'call' && !named && pos >= def.params.length) throw new ClayError(`"${def.name}" takes ${def.params.length} value(s) (${own.join(', ')}), but got more: "${s.words[i]}".`);
+            throw new ClayError(`"${def.name}" has no value "${s.words[i]}".${suggest(String(s.words[i]).toLowerCase(), own)} Its values: ${own.join(', ') || 'none'}.`);
           }
-          def.params.forEach((prm, idx) => {
-            if (values[idx] !== undefined) return;
-            if (prm.def === null) throw new ClayError(`"${def.name}" needs a value for "${prm.name}", e.g.  use ${def.name} ${prm.name} 1`);
-            values[idx] = evalExpr(prm.def, def.env);
-          });
+          const missing = def.params.filter((prm, idx) => values[idx] === undefined && prm.def === null);
+          if (missing.length) {
+            if (s.k === 'call' && !def.lib) {
+              const required = def.params.filter((prm) => prm.def === null).length;
+              const names = def.params.map((prm) => (prm.def === null ? prm.name : `${prm.name}=${prm.def}`)).join(', ');
+              throw new ClayError(`"${def.name}" needs at least ${required} value(s) (${names}), but got ${pos}.`);
+            }
+            throw new ClayError(`"${def.name}" needs a value for "${missing[0].name}", e.g.  ${def.name} ${missing[0].name} 1`);
+          }
+          def.params.forEach((prm, idx) => { if (values[idx] === undefined) values[idx] = evalExpr(prm.def, def.env); });
           try {
             instance(def, values, s.words, i, ctx, s);
           } catch (err) {
-            if (def.lib && err instanceof ClayError) {
+            if (def.lib && err instanceof ClayError && !String(err.message).startsWith('In the part')) {
               err.message = `In the part "${def.name}": ${err.message}`;
               err.line = s.line;
             }

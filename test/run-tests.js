@@ -495,5 +495,51 @@ check('autoClose skips sculta lines', () => {
   assert(r.nodes[0].children[0].type === 'sculta', out);
 });
 
+console.log('Shorter code and animals (1.1.3):');
+const firstShape = (code) => { const out = []; const walk = (l) => l.forEach((n) => { if (n.type === 'shape') out.push(n); if (n.children) walk(n.children); }); walk(Clay.run(code).nodes); return out[0]; };
+check('short sizes', () => {
+  assert(JSON.stringify(firstShape('cube 2').dims) === '{"width":2,"height":2,"depth":2}', 'cube');
+  assert(JSON.stringify(firstShape('box 2 1 3').dims) === '{"width":2,"height":1,"depth":3}', 'box');
+  assert(firstShape('sphere 0.5').dims.radius === 0.5, 'sphere');
+  const c = firstShape('cylinder 0.3 2 at 1 0 0').dims;
+  assert(c.radius === 0.3 && c.height === 2, 'cylinder');
+  assert(firstShape('let r = 2\nsphere r').dims.radius === 2, 'variable');
+  assert(firstShape('box width 2 height 1').dims.width === 2, 'long form still works');
+});
+check('short sizes: wrong count', () => expectError('cube 2 3', 1, 'cube 2 1 3'));
+check('short sizes: typo still gets a hint', () => expectError('sphere raduis 2', 1, 'radius'));
+check('ground puts shapes on the floor', () => {
+  assert(firstShape('cube 2 ground').position[1] === 1, 'cube');
+  assert(firstShape('sphere 0.5 ground at 0 2 0').position[1] === 2.5, 'sphere on 2');
+  assert(Math.abs(firstShape('box 2 1 3 rotate 0 0 90 ground').position[1] - 1) < 1e-9, 'turned box');
+  assert(firstShape('würfel 2 boden').position[1] === 1, 'German');
+});
+check('ground and on do not mix', () => expectError('sphere 1 on "x" ground', 1, "don't go together"));
+check('own commands take values by name', () => {
+  const r = Clay.run('define tower h=3 c="gray"\n  cylinder radius 0.5 height h color c\nend\ntower c red h 4\ntower 2 "blue"\ntower c #ff8800');
+  const shapes = r.nodes.map((g) => g.children[0]);
+  assert(shapes[0].dims.height === 4 && shapes[0].color === 'red', JSON.stringify(shapes[0]));
+  assert(shapes[1].dims.height === 2 && shapes[1].color === 'blue', 'in order');
+  assert(shapes[2].color === '#ff8800', 'hex without quotes');
+});
+check('too many values for an own command', () => expectError('define t h\n  cube h\nend\nt 1 2', 4, 'got more'));
+check('ready-made parts work without use', () => {
+  assert(Clay.run('tree height 3').shapes === Clay.run('use tree height 3').shapes, 'same');
+  expectError('dragno', 1, 'Did you mean "dragon"');
+});
+check('animals in one line', () => {
+  for (const a of ['dragon', 'dog', 'cat', 'horse', 'animal']) {
+    const r = Clay.run(a);
+    assert(r.shapes > 20, a + ' has ' + r.shapes + ' shapes');
+  }
+  const r = Clay.run('dragon size 0.5 skin red wings 80 at 3 0 0');
+  assert(r.nodes[0].position[0] === 3, 'at');
+  expectError('dog sice 2', 1, 'Did you mean "size"');
+});
+check('dragon joints can be posed', () => {
+  const r = Clay.run('dragon\npose front_l rotate -40 0 0');
+  assert(r.shapes > 20, 'built');
+});
+
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');
 process.exit(failed ? 1 : 0);

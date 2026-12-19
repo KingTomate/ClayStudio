@@ -53,6 +53,12 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
+**Shorter code, animals in one line (1.1.3):**
+- `dragon`, `dog`, `cat`, `horse` – a whole animal in one line (`dragon skin red wings 80 at 3 0 0`), `animal` for any other four-legged animal
+- Short forms: `cube 2`, `box 2 1 3`, `sphere 0.5`, `cylinder 0.3 2`; `ground` puts a shape on the floor
+- Values by name for your own commands (`tower h 3 c red`), ready-made parts work without `use`
+- `subtract` with many holes is much faster (100 holes: 0.8 s instead of 5.8 s)
+
 **Discord status (1.1.2):**
 - While ClayStudio is open, Discord shows it with its logo ("Building a 3D model")
 - Help → Discord status: switch it off, or also show the model name (off by default)

@@ -36,6 +36,28 @@ A line with a shape creates an object. Without properties it has its default siz
 
 Cubes and boxes can have **rounded edges**: `cube size 2 round 0.2`.
 
+**Short form:** the first numbers after a shape are its size, so you don't have to write the property names:
+
+| Short | Same as |
+|---|---|
+| `cube 2` | `cube size 2` |
+| `box 2 1 3` | `box width 2 height 1 depth 3` |
+| `sphere 0.5` | `sphere radius 0.5` |
+| `cylinder 0.3 2` · `cone 0.3 2` · `capsule 0.3 2` | `radius 0.3 height 2` |
+| `torus 1 0.2` | `torus radius 1 tube 0.2` |
+| `pyramid 1 2` | `pyramid width 1 height 2` |
+| `plane 4` · `plane 4 6` | `plane size 4` · `plane width 4 depth 6` |
+| `text "Hi" 0.5` | `text "Hi" size 0.5` |
+
+**`ground`** (German `boden`) puts a shape **on the floor**: its lowest point goes to y = 0, so you don't have to work out the height. With `at`, the lowest point goes to the y of `at` (e.g. on top of a table). It also works when the shape is turned.
+
+```clay
+cube 2 ground                  // stands on the floor (its middle is at y = 1)
+cylinder 0.3 2 ground at 3 0 0
+sphere 0.5 ground at 0 2 0     // lies on something that is 2 high
+box 2 1 3 rotate 0 0 90 ground // turned: now 2 high, still on the floor
+```
+
 For text, the content comes right after `text`. Variables work too: `text (title + "!") size 1`. Text is **centered** on `at` (horizontally and vertically). `align left` makes the text start at `at`, `align right` makes it end there.
 
 Text stands upright and is read from the front (+z). `facing x y z` turns its front that way: `text "7" facing 0 1 0` lies flat and is read from above (e.g. a number on a roof), `facing 1 0 0` is read from the right. Inside `mirror`, text stays **readable** on the mirrored side.
@@ -278,6 +300,7 @@ tree 1.5 at -4 0 0 scale 0.7 rotate 20
 ```
 
 - After the values you can use `at rotate scale color material opacity`.
+- Values can also be given **by name**, in any order: `tree h 3 at 4 0 0`. Values that are colors (their default is in quotes) may be written without quotes: `robot c red`, `robot c #ff8800`.
 - A command can be defined anywhere in the file, even below where it is used.
 - Commands may call themselves (up to 40 levels deep), e.g. for fractals.
 
@@ -680,7 +703,7 @@ Claude's `screenshot` tool can zoom in on named parts (`focus: "head"`, also a l
 
 ### `use` – ready-made parts
 
-Write `use` and a part name, and the part appears. Change its values by name after it; `at`, `rotate`, `scale`, `color` and `material` work like on a group.
+Write `use` and a part name, and the part appears. Change its values by name after it; `at`, `rotate`, `scale`, `color` and `material` work like on a group. The word `use` may also be left out: `tree height 3` works the same as `use tree height 3`.
 
 ```
 use wheel radius 0.5 spokes 8 at 1 0.5 1.5
@@ -702,6 +725,24 @@ use rock size 1.5 variant 3 at -4 0 -4
 The wheel has more values: `style "star"` / `"y"` / `"disc"`, `tread 30` (grooves in the tyre), `brake 1` (brake disc and caliper, `caliper "red"`), `rim "silver"`. Its spokes face -x; for wheels on the other side add `rotate 0 180 0`.
 
 All parts and their values are listed under **⚙ Parts** in the app. Your own `define` works with `use` too (values by name). In the app, put the cursor inside a `define` and click **⚙ Parts → Save as my part**: it can then be used in every model.
+
+### Animals in one line: `dragon`, `dog`, `cat`, `horse`, `animal`
+
+Complex creatures are ready-made parts too. One line builds a whole dragon with wings, horns, spikes, claws and a long tail – about 70 shapes, already blended softly:
+
+```clay
+dragon
+dragon size 0.8 skin #8a1c1c belly #e0b070 wing #2b2b2b wings 80 at 4 0 0 rotate 0 -30 0
+dog at -2 0 1
+cat skin gray at -1 0 2
+horse skin #5a3a22 at -4 0 -2
+```
+
+- They face +z and stand on the floor (y = 0). `size` makes them bigger or smaller.
+- **dragon:** colors `skin`, `belly`, `wing`, `horn`, `eye`; `wings` = how far the wings are raised (0 = flat, 90 = straight up). Its legs are joints you can bend with `pose`: `front_l`, `front_r`, `fknee_l`, `fknee_r`, `hind_l`, `hind_r`, `hknee_l`, `hknee_r`.
+- **dog, cat, horse:** colors `skin`, `belly`, `dark` (nose, ears, hooves).
+- **animal** builds any other four-legged animal from numbers: `length`, `body` (thickness), `legs` (length), `leg` (thickness), `neck`, `tilt` (neck angle), `head`, `snout`, `ear` (0 none, 1 pointy, 2 floppy), `tail`, `curl` (how much the tail bends up), `mane 1`, `hoof 1`. A cow, for example: `animal length 1.2 body 0.42 legs 0.6 leg 0.09 neck 0.2 tilt 20 head 0.24 snout 0.2 ear 1 tail 0.6 curl 0 hoof 1 skin white dark black`.
+- Want to change more? **⚙ Parts** shows their Clay code: copy it into your model and change anything.
 
 ### `scatter` – many copies on a surface
 
@@ -822,6 +863,8 @@ end
 
 ### Speed
 
+`subtract` with many holes is fast: holes that don't touch each other are cut out in one step (a plate with 100 holes builds in under a second).
+
 Identical shapes (same size, color and material) are drawn as **instances**: 10,000 copies still move smoothly. Write big scenes with `scatter`, `array`, `repeat` and `use`; Clay allows 20,000 shapes.
 
 ## 15. German keywords
@@ -844,7 +887,7 @@ Clay also understands German. Both can be mixed freely.
 | `array fn from to step` | `reihe funktion von bis schritt` |
 | `joint pose smooth` | `gelenk pose weich` |
 | `bend twist taper section rect` | `biege verdrehe verjüngen querschnitt rechteck` |
-| `on offset aim align` | `auf abstand ziel ausrichtung` |
+| `on offset aim align ground` | `auf abstand ziel ausrichtung boden` |
 | `scatter along bevel shell subdivide` | `verteile entlang fase hohl unterteile` |
 | `param use` | `regler nimm` |
 | `and or not` | `und oder nicht` |
