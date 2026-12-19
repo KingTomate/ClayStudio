@@ -786,7 +786,7 @@ end
 
 ### `sculta` – exact hard parts (Sculta addon)
 
-[Sculta](https://github.com/wrong-nebula/sculta) is a separate, open-source 3D engine (by wrong-nebula, GPL-3.0) for exact, hard parts: clean holes, beveled edges, gears, threads, text. ClayStudio doesn't ship it – download it once in the app: click the **version** (top left) → **Download Sculta**. ClayStudio then runs it as its own program.
+[Sculta](https://github.com/wrong-nebula/sculta) is a separate, open-source 3D engine (by wrong-nebula, GPL-3.0) for exact, hard parts: clean holes, beveled edges, gears, threads, text. ClayStudio doesn't ship it – download it once in the app: click **🧩 Addons** (top bar) → **Download Sculta**. ClayStudio then runs it as its own program.
 
 ```
 sculta "case" at 0 0 0 color #c04a30

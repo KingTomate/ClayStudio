@@ -53,9 +53,13 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
+**Addons window (1.1.1):**
+- New **🧩 Addons** button in the top bar: the texture pack and Sculta in one place, with a short Sculta guide and a ▶ Try an example button
+- Once Sculta is installed, Claude (MCP) uses it by itself for exact parts
+
 **Sculta addon (1.1.0):**
 - Exact, hard parts in your Clay code: `sculta "case" at 0 0 0 … end` holds [Sculta](https://github.com/wrong-nebula/sculta) code – clean holes, beveled edges, gears, threads, 3D text
-- Sculta is a separate open-source program (by wrong-nebula, GPL-3.0). It is **not** part of ClayStudio: download it once in the app – click the version (top left) → **⬇ Download Sculta** (4 MB, the official release, checked after the download)
+- Sculta is a separate open-source program (by wrong-nebula, GPL-3.0). It is **not** part of ClayStudio: download it once in the app – click **🧩 Addons** (top bar) → **⬇ Download Sculta** (4 MB, the official release, checked after the download)
 - Sculta parts work with `at`, `rotate`, `color`, `subtract`/`union`, sliders (`{w}` puts in a Clay value) and every export; Sculta errors point at the right line
 - For AI agents: `sculta_reference` returns the Sculta language and tells whether the addon is installed
 
@@ -70,7 +74,7 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 
 **Texture pack (1.0.9):**
 - 38 real photo textures (wood floors, bricks, stone walls, roofs, forest ground, sand, snow, asphalt, rusty metal, denim, leather …), free from [Poly Haven](https://polyhaven.com) (CC0)
-- Download them once inside the app: click the version (top left) → **⬇ Download textures** (33 MB, checked after the download)
+- Download them once inside the app: click **🧩 Addons** (top bar) → **⬇ Download textures** (33 MB, checked after the download)
 - Use them like the patterns: `texture red_brick 1`, `texture oak_floor` – also for AI agents (`list_textures`, `set_texture`)
 
 **Sculpting (1.0.7):**

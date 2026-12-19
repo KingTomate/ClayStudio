@@ -236,8 +236,8 @@ function photoWarning(nodes) {
   walk(nodes);
   if (!line) return null;
   return { line, message: desktop
-    ? 'Photo textures are not downloaded yet: click the version (top left) → "Download textures". Until then these shapes have no texture.'
-    : 'Photo textures need the ClayStudio app with the texture pack (download it there: click the version, top left).' };
+    ? 'Photo textures are not downloaded yet: click 🧩 Addons (top bar) → "Download textures". Until then these shapes have no texture.'
+    : 'Photo textures need the ClayStudio app with the texture pack (download it there: 🧩 Addons).' };
 }
 
 // Was the pack downloaded earlier? Then load it and rebuild if the model uses photos.
@@ -3498,6 +3498,7 @@ if (desktop) {
       case 'add': return openAddMenu(lastMouse.x, lastMouse.y);
       case 'claude': return openClaude();
       case 'versions': return openVersions();
+      case 'addons': return openAddons();
     }
   });
   desktop.onOpenFile((f) => loadFile(f.name, f.text, f.path));
@@ -4392,6 +4393,7 @@ function scultaAreaHtml() {
   const page = `<button class="btn small" data-open="${escapeHtml(i.home)}">Sculta on GitHub</button>`;
   if (i.installed) {
     return head + `<p class="ok">✓ Sculta ${escapeHtml(i.version)} installed – write parts as  <code>sculta "name" … end</code>  (cheat sheet: F1)</p>
+      <div class="row"><button class="btn small" data-sculta-try="1">▶ Try an example</button></div>
       <div class="row">${page} <button class="btn small" data-sculta-remove="1">Remove</button></div>`;
   }
   if (i.platform !== 'win32') return head + '<p class="hint-small">The addon is only set up for Windows.</p>';
@@ -4445,7 +4447,6 @@ async function openVersions() {
   const body = $('versions-body');
   dlg.hidden = false;
   body.innerHTML = `<p>You have <b>ClayStudio ${escapeHtml(CLAY_VERSION)}</b>.</p><p class="hint-small">Looking for versions …</p>`;
-  if (desktop && desktop.scultaInfo) desktop.scultaInfo().then((i) => { scDl.info = i; refreshScultaArea(); }).catch(() => {});
   let list;
   try {
     list = await loadReleases();
@@ -4474,12 +4475,84 @@ async function openVersions() {
       ${notes ? `<ul>${notes}</ul>` : ''}</div>`;
   }).join('');
   body.innerHTML = `<p>You have <b>ClayStudio ${escapeHtml(CLAY_VERSION)}</b>.</p>${head}
-    <div class="update-box" id="tex-area">${texAreaHtml()}</div>
-    <div class="update-box" id="sculta-area">${scultaAreaHtml()}</div>
+    <p class="hint-small">Texture pack and Sculta are now in <button class="btn small" data-addons="1">🧩 Addons</button></p>
     <h3>All versions</h3>${rows || '<p class="hint-small">No versions published yet.</p>'}`;
 }
 
+// --- Addons window: texture pack and Sculta ---
+const SCULTA_EXAMPLE = `// Sculta example: exact, hard parts next to normal Clay shapes
+param w 4 from 2 to 8
+plane size 12 color #6a8a5a
+
+// A plate with a bevel, a big hole and 4 screw holes, plus a metal gear
+sculta "plate" at 0 0.2 0
+  body = box({w}, 2, 0.4) | bevel(vertical, 0.2) | color(0.8, 0.3, 0.2)
+  body = body | cut(cyl(0.5, 1)) | cut(cyl(0.15, 1), at=[(-1.5,-0.6,0), (1.5,-0.6,0), (-1.5,0.6,0), (1.5,0.6,0)])
+  gear1 = gear(14, m=0.1, h=0.3, bore=0.1, at=(1.2, 0, 0.35)) | mat("steel", color=(0.7,0.7,0.75), metallic=0.9)
+end
+
+// Sculta parts also work in subtract: a round hole through a Clay cube
+subtract
+  cube size 1.5 at -3 0.75 2 color gold
+  sculta at -3 0.75 2
+    hole = cyl(0.4, 3) | rot(90, 0, 0)
+  end
+end
+`;
+
+function addonsHtml() {
+  return `<p class="hint-small">Extras you can download once. They stay on this computer, also for later versions.</p>
+    <div class="update-box" id="tex-area">${texAreaHtml()}</div>
+    <div class="update-box" id="sculta-area">${scultaAreaHtml()}</div>
+    <h3>How to use Sculta</h3>
+    <p>Write a <code>sculta … end</code> block in your code. Inside goes Sculta code; every named part (<code>body = …</code>) is shown:</p>
+    <pre>sculta "plate" at 0 0.2 0 color #c04a30
+  body = box(4, 2, 0.4) | bevel(vertical, 0.2) | cut(cyl(0.5, 1))
+end</pre>
+    <p class="hint-small">In Sculta z points up. <code>{w}</code> puts in a Clay value (sliders). Good for: holes, screws, gears, threads, 3D text, CAD-like parts. For soft figures keep using Clay (smooth, sculpt).</p>
+    <p><b>With Claude:</b> once Sculta is installed, Claude (MCP) uses it by itself for exact parts – just ask, e.g. „Build a phone stand with screw holes“. Claude reads the Sculta language with the <code>sculta_reference</code> tool first.</p>`;
+}
+
+async function openAddons() {
+  $('addons-dialog').hidden = false;
+  $('addons-body').innerHTML = addonsHtml();
+  if (desktop && desktop.scultaInfo) {
+    try { scDl.info = await desktop.scultaInfo(); } catch { /* keep */ }
+    refreshScultaArea();
+  }
+}
+
+// Clicks on the texture pack and Sculta buttons (same in both windows)
+function addonClick(e) {
+  if (e.target.closest('[data-addons]')) { $('versions-dialog').hidden = true; openAddons(); return true; }
+  if (e.target.closest('[data-tex-download]') && desktop) { downloadTextures(); return true; }
+  if (e.target.closest('[data-tex-list]')) { const a = $('tex-area'); if (a && !a.querySelector('.tex-names')) a.insertAdjacentHTML('beforeend', `<div class="tex-names">${texNamesHtml()}</div>`); return true; }
+  if (e.target.closest('[data-tex-remove]') && desktop) {
+    desktop.texturesRemove().then(() => { photo.ready = false; photosChanged(); refreshTexArea(); });
+    return true;
+  }
+  if (e.target.closest('[data-sculta-download]') && desktop) { downloadSculta(); return true; }
+  if (e.target.closest('[data-sculta-remove]') && desktop) {
+    desktop.scultaRemove().then((i) => { scDl.info = i; refreshScultaArea(); scultaChanged(); });
+    return true;
+  }
+  if (e.target.closest('[data-sculta-try]')) {
+    $('addons-dialog').hidden = true;
+    newScene('Sculta example', SCULTA_EXAMPLE);
+    return true;
+  }
+  const b = e.target.closest('[data-open]');
+  if (b && /^https:\/\/github\.com\//.test(b.dataset.open)) { window.open(b.dataset.open, '_blank'); return true; }
+  return false;
+}
+
+$('addons-body').addEventListener('click', addonClick);
+$('btn-addons').addEventListener('click', openAddons);
+$('addons-close').addEventListener('click', () => { $('addons-dialog').hidden = true; });
+$('addons-dialog').addEventListener('pointerdown', (e) => { if (e.target === $('addons-dialog')) $('addons-dialog').hidden = true; });
+
 $('versions-body').addEventListener('click', (e) => {
+  if (addonClick(e)) return;
   if (e.target.closest('[data-tex-download]') && desktop) { downloadTextures(); return; }
   if (e.target.closest('[data-sculta-download]') && desktop) { downloadSculta(); return; }
   if (e.target.closest('[data-sculta-remove]') && desktop) {

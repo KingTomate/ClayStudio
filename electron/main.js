@@ -208,6 +208,7 @@ function buildMenu() {
         { label: 'Cheat Sheet', accelerator: 'F1', click: send('help') },
         { label: 'Language Guide (online)', click: () => shell.openExternal('https://github.com/KingTomate/ClayStudio/blob/main/LANGUAGE.md') },
         { type: 'separator' },
+        { label: 'Addons (textures, Sculta) …', click: send('addons') },
         { label: 'Versions and Updates …', click: send('versions') },
         {
           label: 'About ClayStudio',

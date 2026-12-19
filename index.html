@@ -37,6 +37,7 @@
 
   <button class="btn" id="btn-add" title="Add a new object (Shift+A)">＋ Add</button>
   <button class="btn" id="btn-parts" title="Ready-made parts: wheel, window, door, tree … (use wheel)">⚙ Parts</button>
+  <button class="btn" id="btn-addons" title="Addons: texture pack and Sculta">🧩 Addons</button>
   <button class="btn update" id="btn-update" title="A new version is available – click to download it" hidden>⬇ Update</button>
   <button class="btn claude" id="btn-claude" title="Connect Claude to ClayStudio (MCP)">✦ Claude</button>
   <button class="btn" id="btn-help" title="All commands (F1)">Help</button>
@@ -320,7 +321,7 @@ cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
         <tr><td>bend / twist / taper</td><td>Block that bends, twists or narrows along y</td></tr>
         <tr><td>text … align left</td><td>Text is centered on <code>at</code> unless aligned; <code>facing 0 1 0</code> lays it flat</td></tr>
         <tr><td>let paint = #e8740c</td><td>Hex colors work as values too</td></tr>
-        <tr><td>texture red_brick 1</td><td>Photo textures (38, real colors): oak_floor parquet old_planks deck painted_wood tree_bark red_brick old_brick castle_wall stone_wall rock_face mossy_rock pebbles slate_roof roof_tiles sandstone marble_floor granite_tiles floor_tiles forest_floor leaves dry_mud snow beach_sand gravel asphalt grass_path concrete_floor concrete_wall plaster painted_plaster rusty_metal green_rust metal_plate corrugated blue_metal denim brown_leather – download them once: click the version (top left) → Download textures</td></tr>
+        <tr><td>texture red_brick 1</td><td>Photo textures (38, real colors): oak_floor parquet old_planks deck painted_wood tree_bark red_brick old_brick castle_wall stone_wall rock_face mossy_rock pebbles slate_roof roof_tiles sandstone marble_floor granite_tiles floor_tiles forest_floor leaves dry_mud snow beach_sand gravel asphalt grass_path concrete_floor concrete_wall plaster painted_plaster rusty_metal green_rust metal_plate corrugated blue_metal denim brown_leather – download them once: <b>🧩 Addons</b> → Download textures</td></tr>
         <tr><td>texture brick 0.5</td><td>Pattern tinted by the color: wood planks bark marble stone brick tiles roof checker stripes dots grid hex scales noise concrete sand grass brushed rust carbon fabric leather camo. Optional tile size and second color (<code>texture checker 1 white</code>), <code>texture none</code></td></tr>
       </table>
 
@@ -332,7 +333,7 @@ cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
         <tr><td>param h 3 from 1 to 8</td><td>Variable with a slider in the 3D view</td></tr>
         <tr><td>sculpt … stroke … end</td><td>Shape like clay: <b>✋ Sculpt (B)</b> above the 3D view, brushes draw carve smooth flatten grab – every stroke becomes a <code>stroke</code> line</td></tr>
         <tr><td>bevel 0.05 · shell 0.1 · subdivide 2</td><td>Blocks: round edges · make hollow · smooth like Blender</td></tr>
-        <tr><td>sculta "case" at 0 0 0 … end</td><td>Exact hard part from the <b>Sculta addon</b> (download: click the version, top left). Inside is Sculta code, e.g. <code>body = box(4, 2, 0.4) | bevel(vertical, 0.2) | cut(cyl(0.5, 1))</code>. Sculta's z points up; <code>{h}</code> puts in a Clay value</td></tr>
+        <tr><td>sculta "case" at 0 0 0 … end</td><td>Exact hard part from the <b>Sculta addon</b> (download: <b>🧩 Addons</b>). Inside is Sculta code, e.g. <code>body = box(4, 2, 0.4) | bevel(vertical, 0.2) | cut(cyl(0.5, 1))</code>. Sculta's z points up; <code>{h}</code> puts in a Clay value</td></tr>
       </table>
       <p>Tabs above the code: every tab is its own scene (<b>Ctrl+T</b> new, <b>Ctrl+Tab</b> next). When Claude builds via MCP you see it live: the lines it writes light up and the model grows. Claude can also work on a scene in the background without switching your tab. A yellow status bar is a <b>warning</b> – click it to jump to the line.</p>
 
@@ -405,6 +406,14 @@ cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
     <button class="btn close" id="parts-close">✕</button>
     <h2>⚙ Parts library</h2>
     <div id="parts-body"></div>
+  </div>
+</div>
+
+<div id="addons-dialog" class="modal" hidden>
+  <div class="modal-box">
+    <button class="btn close" id="addons-close">✕</button>
+    <h2>🧩 Addons</h2>
+    <div id="addons-body"></div>
   </div>
 </div>
 

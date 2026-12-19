@@ -241,7 +241,7 @@ const TOOLS = [
     run: async (a) => {
       const r = await call('sculta_reference', { topic: a.topic });
       if (!r.installed) {
-        return text('The Sculta addon is NOT installed. Ask the user to click the version (top left in ClayStudio) → "Download Sculta" (about 4 MB, from the official Sculta release). Until then, build hard parts with Clay (box … round, subtract, bevel, extrude, use gear).');
+        return text('The Sculta addon is NOT installed. Ask the user to click 🧩 Addons (top bar in ClayStudio) → "Download Sculta" (about 4 MB, from the official Sculta release). Until then, build hard parts with Clay (box … round, subtract, bevel, extrude, use gear).');
       }
       return text([
         `Sculta ${r.version} is installed. Use it inside Clay like this:`,
@@ -272,7 +272,7 @@ const TOOLS = [
         'Pattern textures (the pattern is tinted with the part\'s color; works on every shape, also smooth, subtract and loft):',
         ...rows,
         '',
-        `Photo textures (real photos with their own colors, the part color is ignored)${r.photos_ready ? ' – installed:' : ' – NOT downloaded yet: they only show after the user clicks the version (top left) → "Download textures". Ask the user before relying on them:'}`,
+        `Photo textures (real photos with their own colors, the part color is ignored)${r.photos_ready ? ' – installed:' : ' – NOT downloaded yet: they only show after the user clicks 🧩 Addons (top bar) → "Download textures". Ask the user before relying on them:'}`,
         ...photos,
         '',
         'In code:  cube color #8a5a30 texture wood  ·  wall … texture brick 0.4  ·  floor … texture checker 1 white  ·  texture none',

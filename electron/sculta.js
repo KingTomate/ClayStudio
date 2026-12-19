@@ -110,7 +110,7 @@ function install(data) {
 // Runs one Sculta script. File access is switched off (--no-fs): a script can't read or write files.
 function evaluate(code) {
   return new Promise((resolve) => {
-    if (!info().installed) return resolve({ ok: false, missing: true, error: 'The Sculta addon is not installed. Click the version (top left) → "Download Sculta".' });
+    if (!info().installed) return resolve({ ok: false, missing: true, error: 'The Sculta addon is not installed. Click 🧩 Addons (top bar) → "Download Sculta".' });
     code = String(code || '');
     if (code.length > MAX_CODE) return resolve({ ok: false, error: 'The sculta block is too long.' });
     const out = path.join(os.tmpdir(), `claystudio-sculta-${process.pid}-${crypto.randomBytes(6).toString('hex')}.glb`);
