@@ -471,7 +471,7 @@ check('pack catalog matches the app pin', () => {
 });
 Clay.setPhotoTextures([]);
 
-console.log('Sculta addon block (1.0.12):');
+console.log('Sculta addon block (1.1.0):');
 check('sculta block keeps its code as text', () => {
   const n = Clay.run('let w = 3\nsculta "case" at 0 1 0 color red\n  # note\n  body = box({w}, 2, 0.4) | bevel(vertical, 0.2)\n  x = 7 // 2\nend\ncube').nodes[0];
   assert(n.type === 'sculta' && n.label === 'case' && n.color === 'red' && n.position[1] === 1, JSON.stringify(n));
