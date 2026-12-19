@@ -1451,6 +1451,7 @@ function finishBuild(ms) {
   ready.forEach((w) => w.resolve());
 }
 let lineUses = new Map();
+let builtSrc = null; // the code the shown model was built from (null: preview or slider values)
 
 function showError(e) {
   errorLine = e.line || null;
@@ -1517,6 +1518,7 @@ function rebuild(preview = null) {
   errorLine = null;
   lastError = null;
   lastResult = result;
+  builtSrc = preview == null && !Object.keys(paramOverrides).length ? src : null;
   lineUses = countLines(result.nodes);
   gizmo.detach();
   disposeTree(modelRoot);
@@ -2679,14 +2681,96 @@ function captureScene() {
   activeScene.view = camera === perspCam ? { pos: camera.position.toArray(), target: controls.target.toArray() } : null;
 }
 
+// --- Tabs stay built: switching back to a tab shows its model at once --------
+// The model of a tab you leave is kept (with its caches) instead of being thrown
+// away and built again. Only the last few tabs are kept, to save memory.
+const PARK_MAX = 4;
+let parkedOrder = [];
+
+function parkModel(sc) {
+  if (!sc || !lastResult || !builtSrc || builtSrc !== codeEl.value) return false;
+  gizmo.detach();
+  sc.built = {
+    src: builtSrc, children: [...modelRoot.children], instanced: [...instanced], objByPath, lastResult, lineUses,
+    warnings: lastWarnings, geoCache, csgCache, smooth: smoothCache.now, proxyParents,
+    stats: statsEl.textContent, status: [statusEl.className, statusEl.textContent, statusEl.title],
+  };
+  modelRoot.clear();
+  instanced.length = 0;
+  geoCache = new Map();
+  csgCache = new Map();
+  smoothCache.now = new Map();
+  proxyParents = [];
+  lastResult = null;
+  builtSrc = null;
+  parkedOrder = parkedOrder.filter((x) => x !== sc);
+  parkedOrder.push(sc);
+  while (parkedOrder.length > PARK_MAX) dropParked(parkedOrder[0]);
+  return true;
+}
+
+// Frees a kept model (a little later, so closing a tab does not stutter)
+function dropParked(sc) {
+  parkedOrder = parkedOrder.filter((x) => x !== sc);
+  const b = sc && sc.built;
+  if (!b) return;
+  sc.built = null;
+  setTimeout(() => {
+    const holder = new THREE.Group();
+    holder.children = b.children;
+    disposeTree(holder);
+    for (const g of b.geoCache.values()) g.dispose();
+    for (const v of b.csgCache.values()) v.geometry.dispose();
+    for (const v of b.smooth.values()) { if (Array.isArray(v)) v.forEach((p) => p.geo.dispose()); else v.dispose(); }
+  }, 50);
+}
+
+// Puts a kept model back. Returns true if it fits the tab's code (no rebuild needed).
+function unparkModel(sc) {
+  const b = sc.built;
+  if (!b) return false;
+  sc.built = null;
+  parkedOrder = parkedOrder.filter((x) => x !== sc);
+  // The model that is shown now is thrown away as usual
+  for (const [k, g] of geoCache) if (!b.geoCache.has(k)) g.dispose();
+  for (const [k, v] of csgCache) if (!b.csgCache.has(k)) v.geometry.dispose();
+  for (const [k, v] of smoothCache.now) if (!b.smooth.has(k)) { if (Array.isArray(v)) v.forEach((p) => p.geo.dispose()); else v.dispose(); }
+  gizmo.detach();
+  disposeTree(modelRoot);
+  modelRoot.clear();
+  for (const c of b.children) modelRoot.add(c);
+  instanced.length = 0;
+  instanced.push(...b.instanced);
+  geoCache = b.geoCache;
+  csgCache = b.csgCache;
+  smoothCache.now = b.smooth;
+  proxyParents = b.proxyParents;
+  objByPath = b.objByPath;
+  worldFresh = false;
+  if (b.src !== sc.code) return false; // changed meanwhile (e.g. by an agent): rebuild, with warm caches
+  lastResult = b.lastResult;
+  lineUses = b.lineUses;
+  lastWarnings = b.warnings;
+  builtSrc = b.src;
+  errorLine = null;
+  lastError = null;
+  [statusEl.className, statusEl.textContent, statusEl.title] = b.status;
+  statsEl.textContent = b.stats;
+  applyShading();
+  updateLightForModel();
+  return true;
+}
+
 function activateScene(sc) {
   if (!sc || sc === activeScene) return;
   captureScene();
+  parkModel(activeScene);
   activeScene = sc;
   paramOverrides = {};
   currentPath = sc.path;
   $('title').value = sc.title;
-  setCode(sc.code, !sc.view);
+  if (unparkModel(sc)) showParked(sc, !sc.view);
+  else setCode(sc.code, !sc.view);
   if (sc.view) {
     if (camera !== perspCam) setOrtho(false);
     camera.position.fromArray(sc.view.pos);
@@ -2713,9 +2797,12 @@ function closeScene(sc, quiet = false) {
   if (scenes.length === 1) newScene('My Model', '// My Model\n\ncube size 1 at 0 0.5 0\n');
   scenes.splice(scenes.indexOf(sc), 1);
   if (sc === activeScene) {
+    // Keep its model for a moment so the switch is quick, then free it
+    parkModel(sc);
     activeScene = null;
     activateScene(scenes[Math.min(i, scenes.length - 1)]);
   }
+  dropParked(sc);
   renderTabs();
   persistScenes();
   setDirty(dirty);
@@ -2964,6 +3051,24 @@ document.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('cl
 document.addEventListener('click', (e) => {
   if (!$('export-menu').contains(e.target)) $('export-menu').open = false;
 });
+
+// Like setCode, but the model is already there (a tab that was kept built)
+function showParked(sc, fit) {
+  codeEl.value = sc.code;
+  rememberSetCode();
+  codeEl.scrollTop = 0;
+  selectedLine = null;
+  selPath = null;
+  hiddenPaths.clear();
+  expanded.clear();
+  applyHidden();
+  renderParams(lastResult.params);
+  restoreSelection();
+  renderTree();
+  renderHighlight();
+  finishBuild(0);
+  if (fit) fitView();
+}
 
 function setCode(src, fit = true) {
   codeEl.value = src;

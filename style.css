@@ -358,6 +358,9 @@ footer {
   align-items: center;
   gap: 5px;
   height: 22px;
+  /* rows outside the visible list are not laid out (fast with thousands of shapes) */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 22px;
   padding-right: 6px;
   cursor: pointer;
   white-space: nowrap;
