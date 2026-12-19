@@ -151,12 +151,12 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
-  if (spinning) modelRoot.rotation.y += 0.004;
+  if (spinning) { modelRoot.rotation.y += 0.004; worldFresh = false; }
   if (viewHelper.animating) viewHelper.update(dt);
   if (selectionBox) selectionBox.update();
   controls.update();
   renderer.clear();
-  renderer.render(scene, camera);
+  renderFast(scene, camera);
   viewHelper.render(renderer);
 });
 
@@ -433,6 +433,8 @@ function makeMaterial(color, kind, opacity, doubleSide, texture = null) {
   if (doubleSide) m.side = THREE.DoubleSide;
   m.name = `${kind}-${c.getHexString()}`;
   if (texture) { addTexture(m, texture); m.name += '-' + (texture.name || texture.photo || 'picture'); }
+  // Shapes that only differ in color can be drawn together (one color per copy)
+  else if (kind !== 'glow') m.userData.instKey = [kind, opacity, doubleSide].join('|');
   materialCache.set(key, m);
   return m;
 }
@@ -1035,8 +1037,67 @@ let geoCacheNext = new Map();
 function sharedGeometry(n) {
   const key = JSON.stringify([n.shape, n.dims, n.text, n.points, n.sections]);
   let g = geoCache.get(key) || geoCacheNext.get(key);
-  if (!g) g = makeGeometry(n);
+  if (!g) {
+    const u = unitShape(n);
+    // A stretched copy of the unit shape is the same as building it again, just faster
+    g = u ? unitGeometry(u.key).clone().scale(...u.scale) : makeGeometry(n);
+    if (u) unitOf.set(g, u);
+  }
   geoCacheNext.set(key, g);
+  return g;
+}
+
+// Simple shapes are a stretched "unit" shape: a box 2 × 1 × 3 is a 1 × 1 × 1 box made
+// bigger. Shapes that only differ in size can then be drawn together as instances.
+const unitOf = new WeakMap(); // geometry -> { key, scale }
+const unitGeometries = new Map();
+const R4 = (v) => Math.round(v * 1e4) / 1e4;
+function unitShape(n) {
+  const d = n.dims || {};
+  const seg = d.segments;
+  const pos = (v) => typeof v === 'number' && v > 0;
+  switch (n.shape) {
+    case 'cube':
+    case 'box':
+      if (d.round > 0 || !pos(d.width) || !pos(d.height) || !pos(d.depth)) return null;
+      return { key: 'box', scale: [d.width, d.height, d.depth] };
+    case 'sphere':
+      return pos(d.radius) ? { key: 'sphere|' + (seg || 40), scale: [d.radius, d.radius, d.radius] } : null;
+    case 'gem':
+      return pos(d.radius) ? { key: 'gem', scale: [d.radius, d.radius, d.radius] } : null;
+    case 'cylinder': {
+      const top = d.top ?? d.radius;
+      if (!pos(d.radius) || !pos(d.height) || !(top >= 0)) return null;
+      return { key: `cyl|${seg || 40}|${R4(top / d.radius)}`, scale: [d.radius, d.height, d.radius] };
+    }
+    case 'cone':
+      return pos(d.radius) && pos(d.height) ? { key: 'cone|' + (seg || 40), scale: [d.radius, d.height, d.radius] } : null;
+    case 'pyramid':
+      return pos(d.width) && pos(d.height) ? { key: 'pyramid', scale: [d.width, d.height, d.width] } : null;
+    case 'torus':
+      return pos(d.radius) && pos(d.tube) ? { key: `torus|${seg || 48}|${R4(d.tube / d.radius)}`, scale: [d.radius, d.radius, d.radius] } : null;
+    case 'plane':
+      return pos(d.width) && pos(d.depth) ? { key: 'plane', scale: [d.width, 1, d.depth] } : null;
+  }
+  return null;
+}
+
+function unitGeometry(key) {
+  if (unitGeometries.has(key)) return unitGeometries.get(key);
+  const [kind, a, b] = key.split('|');
+  const seg = Number(a) || 40;
+  let g;
+  switch (kind) {
+    case 'box': g = new THREE.BoxGeometry(1, 1, 1); break;
+    case 'sphere': g = new THREE.SphereGeometry(1, seg, Math.max(2, Math.round(seg / 2))); break;
+    case 'gem': g = new THREE.IcosahedronGeometry(1, 0); break;
+    case 'cyl': g = new THREE.CylinderGeometry(Number(b), 1, 1, seg); break;
+    case 'cone': g = new THREE.ConeGeometry(1, 1, seg); break;
+    case 'pyramid': g = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4); break;
+    case 'torus': g = new THREE.TorusGeometry(1, Number(b), 20, Number(a) || 48).rotateX(Math.PI / 2); break;
+    case 'plane': g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); break;
+  }
+  unitGeometries.set(key, g);
   return g;
 }
 
@@ -1048,41 +1109,114 @@ const instanced = [];
 const instMatrix = new THREE.Matrix4();
 const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 
+// One white copy of a material per kind, tinted per copy with instance colors
+const whiteMaterials = new Map();
+function whiteMaterial(m) {
+  const k = m.userData.instKey;
+  if (!whiteMaterials.has(k)) {
+    const w = m.clone();
+    w.color.set('#ffffff');
+    w.userData = {};
+    w.name = m.name.replace(/-[0-9a-f]{6}$/, '-colors');
+    whiteMaterials.set(k, w);
+  }
+  return whiteMaterials.get(k);
+}
+
 function makeInstances(root) {
   root.updateMatrixWorld(true);
   const groups = new Map();
   root.traverse((o) => {
-    if (!o.isMesh || o.isInstancedMesh || o.userData.pickAs != null || !o.userData.cached) return;
-    const key = o.geometry.uuid + '|' + o.material.uuid;
+    if (!o.isMesh || o.isInstancedMesh || o.userData.pickAs != null || !o.userData.cached || Array.isArray(o.material)) return;
+    const ik = o.material.userData.instKey;
+    const unit = unitOf.get(o.geometry);
+    const key = (unit ? 'u:' + unit.key : o.geometry.uuid) + '|' + (ik ? 'c:' + ik : o.material.uuid);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(o);
   });
   const out = [];
   for (const list of groups.values()) {
     if (list.length < INSTANCE_MIN) continue;
-    const inst = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
+    const oneColor = list.every((m) => m.material === list[0].material);
+    const unit = unitOf.get(list[0].geometry);
+    const oneShape = list.every((m) => m.geometry === list[0].geometry);
+    const geo = unit && !oneShape ? unitGeometry(unit.key) : list[0].geometry;
+    const inst = new THREE.InstancedMesh(geo, oneColor ? list[0].material : whiteMaterial(list[0].material), list.length);
+    // Different sizes: every copy is the unit shape, stretched to its size
+    if (geo !== list[0].geometry) inst.userData.unitScales = list.map((m) => new THREE.Matrix4().makeScale(...unitOf.get(m.geometry).scale));
+    if (!oneColor) list.forEach((m, i) => inst.setColorAt(i, m.material.color));
     inst.castShadow = list[0].castShadow;
     inst.receiveShadow = true;
     inst.userData.cached = true;
     inst.userData.proxies = list;
     inst.raycast = () => {};
     inst.name = 'instances';
-    list.forEach((m) => { m.layers.set(1); });
+    list.forEach((m) => { m.layers.set(1); m.userData.proxy = true; });
     out.push(inst);
   }
+  markProxyOnly(root);
   return out;
+}
+
+// --- Drawing many shapes fast ------------------------------------------------
+// The single objects behind instances (proxies) are needed for clicking, but
+// walking through thousands of them every frame is slow. While drawing, groups
+// see only the children that are really drawn. Afterwards everything is back.
+let proxyParents = [];
+function markProxyOnly(root) {
+  proxyParents = [];
+  const visit = (o) => {
+    let any = false;
+    for (const c of o.children) if (visit(c)) any = true;
+    o.userData.proxyOnly = !!o.userData.proxy || (o.children.length > 0 && o.children.every((c) => c.userData.proxyOnly) && !o.isMesh);
+    if (any) proxyParents.push(o);
+    return o.userData.proxyOnly;
+  };
+  visit(root);
+}
+
+function renderFast(sceneToDraw, cam) {
+  const saved = [];
+  for (const p of proxyParents) {
+    const c = p.children;
+    let d = p.userData.drawn;
+    if (!d || d.from !== c || d.length !== c.length) {
+      d = { from: c, length: c.length, list: c.filter((x) => !x.userData.proxyOnly) };
+      p.userData.drawn = d;
+    }
+    saved.push(c);
+    p.children = d.list;
+  }
+  try {
+    renderer.render(sceneToDraw, cam);
+  } finally {
+    proxyParents.forEach((p, i) => { p.children = saved[i]; });
+  }
+}
+
+// Proxies skip the per-frame matrix update, so bring them up to date before clicking on them
+let worldFresh = true;
+function freshWorld() {
+  if (worldFresh) return;
+  modelRoot.updateMatrixWorld(true);
+  worldFresh = true;
 }
 
 // Copies the place of every single object into its instance (also hides hidden ones)
 function syncInstances() {
   if (!instanced.length) return;
   modelRoot.updateMatrixWorld(true);
+  worldFresh = true;
   const inv = modelRoot.matrixWorld.clone().invert();
   for (const inst of instanced) {
     inst.userData.proxies.forEach((m, i) => {
       let visible = true;
       for (let a = m; a && a !== modelRoot; a = a.parent) if (!a.visible) { visible = false; break; }
-      inst.setMatrixAt(i, visible ? instMatrix.multiplyMatrices(inv, m.matrixWorld) : ZERO_MATRIX);
+      if (visible) {
+        instMatrix.multiplyMatrices(inv, m.matrixWorld);
+        if (inst.userData.unitScales) instMatrix.multiply(inst.userData.unitScales[i]);
+      }
+      inst.setMatrixAt(i, visible ? instMatrix : ZERO_MATRIX);
     });
     inst.instanceMatrix.needsUpdate = true;
     inst.computeBoundingSphere();
@@ -1275,6 +1409,11 @@ function applyShading() {
     if (!o.isMesh) return;
     if (!o.userData.mat) o.userData.mat = o.material;
     o.material = shading === 'material' ? o.userData.mat : SHADE_MATS[shading];
+    // Copies with their own colors: colors only in the material view
+    if (o.isInstancedMesh && (o.instanceColor || o.userData.instColor)) {
+      if (o.instanceColor) o.userData.instColor = o.instanceColor;
+      o.instanceColor = shading === 'material' ? o.userData.instColor : null;
+    }
   });
   shadowCatcher.visible = shading === 'material' || shading === 'solid';
   document.querySelectorAll('#shade-seg button').forEach((b) => b.classList.toggle('on', b.dataset.shade === shading));
@@ -1385,6 +1524,7 @@ function rebuild(preview = null) {
   for (const c of [...newRoot.children]) modelRoot.add(c);
   instanced.length = 0;
   for (const inst of newInstances) { modelRoot.add(inst); instanced.push(inst); }
+  worldFresh = false;
   objByPath = buildingMap;
   applyShading();
   applyHidden();
@@ -1867,6 +2007,7 @@ gizmo.addEventListener('dragging-changed', (e) => {
   if (!e.value) commitTransform();
 });
 gizmo.addEventListener('objectChange', () => {
+  worldFresh = false;
   if (selectionBox) selectionBox.update();
   syncInstances();
   updatePropsLive();
@@ -1961,6 +2102,7 @@ function pickAt(x, y) {
   pointer.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
   raycaster.layers.enableAll();
+  freshWorld();
   for (const hit of raycaster.intersectObjects(modelRoot.children, true)) {
     let visible = true;
     for (let a = hit.object; a; a = a.parent) if (!a.visible) visible = false;
@@ -2049,6 +2191,7 @@ function sculptHit(x, y, only = null) {
   const rect = canvas.getBoundingClientRect();
   pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
+  freshWorld();
   const hits = raycaster.intersectObjects(only ? [only] : modelRoot.children, true);
   for (const hit of hits) {
     let visible = true;

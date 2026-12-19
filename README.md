@@ -53,6 +53,10 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
+**Faster with many shapes (1.0.10):**
+- Thousands of shapes stay smooth: copies with different colors or sizes (boxes, spheres, cylinders, cones, pyramids, gems, planes) are drawn together in one go
+- The 3D view no longer walks through every single copy each frame – up to 10–30× faster with big repeat/scatter scenes
+
 **Texture pack (1.0.9):**
 - 38 real photo textures (wood floors, bricks, stone walls, roofs, forest ground, sand, snow, asphalt, rusty metal, denim, leather …), free from [Poly Haven](https://polyhaven.com) (CC0)
 - Download them once inside the app: click the version (top left) → **⬇ Download textures** (33 MB, checked after the download)
