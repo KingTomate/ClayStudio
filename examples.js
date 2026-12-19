@@ -553,24 +553,27 @@ end
 plane size 4 color lightgray material matte
 `,
 
-    'Dragons and Animals': `// Realistic animals, one line each – sizes are real (meters)
+    'Dragons and Animals': `// Realistic things, one line each – sizes are real (meters)
 dragon wings 55
-dragon size 0.7 skin #7a1c1c belly #d8a860 wing #2b2b2b wings 85 at 5 0 -1.5 rotate 0 -35 0
+dragon size 0.7 skin #7a1c1c belly #d8a860 wing #2b2b2b wings 85 at 6 0 -1.5 rotate 0 -35 0
 
 horse skin #3a2418 at -3.2 0 -0.5 rotate 0 30 0
 dog at -1.6 0 2.2 rotate 0 20 0
-cat skin #d0884a belly #f0d8b8 at -0.6 0 3 rotate 0 -20 0
+cat at -0.9 0 2.9 rotate 0 -20 0
+person height 1.8 shirt #8a2020 at -2.4 0 2.6 rotate 0 30 0
+bird at -0.4 0 3.4
+snake at 1 0 3.4 rotate 0 -90 0
 
 // Any other four-legged animal: a cow
-animal length 1.6 height 1.35 body 1.15 neck 0.3 snout 1.3 ear 1 tail 1.4 curl -60 hoof 1 skin white belly white dark black at 2.5 0 3 rotate 0 -70 0
+animal length 1.6 height 1.35 body 1.15 neck 0.3 snout 1.3 ear 1 tail 1.4 curl -60 hoof 1 skin white belly white dark black at 2.8 0 2.8 rotate 0 -70 0
 
-// limb: from one point to the next, getting thinner – here a small tree
-smooth 0.05 color #6b4a2b
-  limb from -4.5 0 3 to -4.5 1.2 3 to -4.3 2 3.1 radius 0.18 0.08
-  limb from -4.5 1.1 3 to -5.1 1.8 3.2 radius 0.08 0.03
+// Vehicles and plants
+car paint #1a4a9a at -6 0 1 rotate 0 60 0
+cactus at 4.5 0 4.5
+repeat i in [0, 1, 2, 3, 4]
+  flower at (-0.5 + i * 0.25) 0 (4 + sin(i * 70) * 0.2) petals hsl(i * 60, 70, 60)
 end
-sphere 0.6 at -4.4 2.3 3.1 color #3f7a35 scale 1 0.8 1
-plane 16 color #6a8a4a texture grass
+plane 18 color #6a8a4a texture grass
 `,
 
     'German': `// Clay versteht auch deutsche Wörter!

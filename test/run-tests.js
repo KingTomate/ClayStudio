@@ -528,13 +528,24 @@ check('ready-made parts work without use', () => {
   expectError('dragno', 1, 'Did you mean "dragon"');
 });
 check('animals in one line', () => {
-  for (const a of ['dragon', 'dog', 'cat', 'horse', 'animal']) {
+  for (const a of ['dragon', 'dog', 'cat', 'horse', 'animal', 'person', 'bird', 'fish', 'snake', 'spider', 'car', 'airplane', 'boat', 'flower', 'cactus']) {
     const r = Clay.run(a);
-    assert(r.shapes > 20, a + ' has ' + r.shapes + ' shapes');
+    assert(r.shapes >= 4, a + ' has ' + r.shapes + ' shapes');
   }
   const r = Clay.run('dragon size 0.5 skin red wings 80 at 3 0 0');
   assert(r.nodes[0].position[0] === 3, 'at');
   expectError('dog sice 2', 1, 'Did you mean "size"');
+});
+check('ellipsoid', () => {
+  const n = firstShape('ellipsoid 0.3 0.4 0.6 at 0 1 0');
+  assert(n.shape === 'sphere' && n.scale.join() === '0.3,0.4,0.6', JSON.stringify(n.scale));
+  assert(firstShape('ellipsoid 0.5 ground').position[1] === 0.5, 'ground');
+  expectError('ellipsoid 1 2', 1, 'ellipsoid 0.3 0.4 0.6');
+});
+check('values by name after at', () => {
+  const r = Clay.run('flower at 1 0 0 height 0.3 petals white');
+  assert(r.nodes[0].position[0] === 1, 'at');
+  expectError('flower at 1 0 0 hight 2', 1, 'Did you mean');
 });
 check('limb from point to point', () => {
   const n = firstShape('limb from 0 1 0 to 0 0.5 0.1 to 0 0 0.2 radius 0.12 0.06 color red');

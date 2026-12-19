@@ -31,6 +31,7 @@ A line with a shape creates an object. Without properties it has its default siz
 | `torus` | `ring`, `donut` | `radius tube` (thickness), `segments` | 0.5 / 0.15 |
 | `capsule` | `kapsel` | `radius height` | 0.3 / 1 |
 | `gem` | `edelstein`, `kristall` | `radius` | 0.5 |
+| `ellipsoid rx ry rz` | `ellipsoide` | three radii (x y z) – a stretched sphere | – |
 | `plane` | `ebene`, `fläche` | `width depth` | 4 × 4 |
 | `text "…"` | `schrift` | `size` (letter height), `depth` (thickness), `round` | 1 / 0.25 |
 
@@ -726,23 +727,46 @@ The wheel has more values: `style "star"` / `"y"` / `"disc"`, `tread 30` (groove
 
 All parts and their values are listed under **⚙ Parts** in the app. Your own `define` works with `use` too (values by name). In the app, put the cursor inside a `define` and click **⚙ Parts → Save as my part**: it can then be used in every model.
 
-### Animals in one line: `dragon`, `dog`, `cat`, `horse`, `animal`
+### Ready-made things in one line: animals, people, vehicles, plants
 
-Realistic creatures are ready-made parts. One line builds a whole dragon with scaly skin, wings, curved horns, teeth, claws, spikes and a long tail:
+Complex, realistic things are ready-made parts. One line builds a whole dragon with scaly skin, wings, curved horns, teeth, claws, spikes and a long tail:
 
 ```clay
 dragon
 dragon size 0.7 skin #7a1c1c belly #d8a860 wing #2b2b2b wings 80 at 5 0 0 rotate 0 -30 0
 horse skin #3a2418 at -3 0 0
 dog at -1 0 2
-cat skin #d0884a at 0 0 2.5
+person height 1.8 shirt #8a2020 at 1 0 2
+car paint #1a4a9a at 0 0 -5
+flower at 0.5 0 3 petals white height 0.4
 ```
 
-- Sizes are real, in meters: the horse is 1.6 m at the withers, the dog 0.6 m, the cat 0.25 m. They face +z and stand on the floor. `size` makes them bigger or smaller.
-- **dragon:** colors `skin`, `belly`, `wing`, `horn`, `eye`; `wings` = how far the wings are raised (0 = flat, 90 = straight up).
-- **horse:** `skin`, `dark` (mane and tail), `hoof`, `white` (the blaze). **dog:** `skin`, `belly`, `dark`. **cat:** the same and `eye`.
+| Group | Parts |
+|---|---|
+| Animals | `dragon`, `horse`, `dog`, `cat`, `bird`, `fish`, `snake`, `spider`, `animal` (any four-legged animal) |
+| People | `person`, `head` |
+| Vehicles | `car`, `airplane`, `boat`, `wheel` |
+| Plants | `tree`, `pine`, `flower`, `cactus` |
+| Buildings and things | `door`, `window`, `stairs`, `fence`, `lamp`, `chair`, `table`, `rock`, `gear`, `screw` |
+
+- Sizes are real, in meters: the horse is 1.6 m at the withers, the dog 0.57 m, a person 1.75 m, the car 4.3 m long. Everything faces +z and stands on the floor. `size` (or `height`/`length`) makes it bigger or smaller.
+- Values by name can come anywhere in the line, also after `at`. Colors need no quotes.
+- **⚙ Parts** in the app lists every part with all its values and shows its Clay code: copy it into your model to change anything.
 - **animal** builds any other four-legged animal: `length` (of the body), `height` (at the shoulder), `body` (1 = normal thickness), `neck`, `head`, `snout` (1 = normal), `ear` (0 none, 1 pointy, 2 floppy), `tail`, `curl` (tail angle; negative = hanging down), `hoof 1`. A cow: `animal length 1.6 height 1.35 body 1.15 neck 0.3 snout 1.3 ear 1 tail 1.4 curl -60 hoof 1 skin white dark black`.
-- Want to change more? **⚙ Parts** shows their Clay code: copy it into your model and change anything.
+
+### Building anything realistic (a recipe for people and AI agents)
+
+For things that are not ready-made, this way works for almost anything – animals, monsters, people, plants, vehicles:
+
+1. **Use real sizes in meters** and let the thing face +z, standing on y = 0. Look up the real proportions first (a horse is 1.6 m high and 2.4 m long, its head 0.6 m).
+2. **Big masses with `ellipsoid`** – one for each body part: ribcage, chest, hips, belly, skull. `ellipsoid 0.15 0.16 0.24 at 0 0.45 0.1` (radius in x, y and z).
+3. **Everything long with `limb`** – legs, arms, necks, tails, horns, fingers, stems, branches: from joint to joint, getting thinner. Real joints bend (a dog's hind leg goes back at the hock).
+4. **Put it all in one `smooth` block** with a small value (`smooth 0.04`): the parts grow together like a real body. Add `texture noise` (fur, skin), `texture scales` (reptiles, fish) or `texture bark`.
+5. **Details outside the smooth block**: eyes (`material shiny`), nose, claws, teeth, ears, hair strands (many thin limbs), spines.
+6. **`mirror x`** for everything that comes in pairs; **`repeat`** with `random` for hair, spines, scales.
+7. **Hard objects** (cars, boats, buildings): `box … round`, `cylinder`, `extrude` for flat outlines (wings, sails, fins), `subtract` for holes and cut-off shapes, ready-made `wheel`, `window`, `door`.
+
+The ready-made parts are written exactly like this – their code in **⚙ Parts** is a good model to copy.
 
 ### `limb` – a rounded limb that gets thinner
 

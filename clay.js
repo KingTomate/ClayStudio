@@ -34,7 +34,7 @@
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
   const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'sculpt', 'deform', 'loft', 'section',
     'sculta', 'scatter', 'along', 'bevel', 'shell', 'subdivide', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
-  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'texture', 'stroke', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use', 'limb'];
+  const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'texture', 'stroke', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use', 'limb', 'ellipsoid'];
   const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
   // Property -> [min, max] values
@@ -105,7 +105,7 @@
     drehform: 'lathe', vase: 'lathe', profil: 'extrude', rohr: 'pipe', schlauch: 'pipe', punkt: 'point',
     vereine: 'union', plus: 'union', abziehen: 'subtract', minus: 'subtract', schneide: 'intersect',
     schnitt: 'intersect', spiegle: 'mirror', spiegel: 'mirror', spiegeln: 'mirror',
-    reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step', glied: 'limb',
+    reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step', glied: 'limb', ellipsoid: 'ellipsoid', ellipsoide: 'ellipsoid',
     gelenk: 'joint', weich: 'smooth', formen: 'sculpt', modellieren: 'sculpt', strich: 'stroke', pinsel: 'stroke', verformen: 'deform', verforme: 'deform', biege: 'bend', biegen: 'bend',
     verdrehe: 'twist', verdrehen: 'twist', verjüngen: 'taper', verjuengen: 'taper', spitz: 'taper',
     querschnitt: 'section', rechteck: 'rect', ausrichtung: 'align', ziel: 'aim', richtung: 'aim',
@@ -982,6 +982,12 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
 
         if (SHAPES.includes(k)) {
           body.push({ k: 'shape', shape: k, words: words.slice(1), line });
+          continue;
+        }
+
+        if (k === 'ellipsoid') {
+          // ellipsoid 0.3 0.4 0.6 = a sphere stretched to these three radii (x y z)
+          body.push({ k: 'shape', shape: 'sphere', ellipsoid: true, words: words.slice(1), line });
           continue;
         }
 
@@ -2089,148 +2095,327 @@ define animal length=0.75 height=0.58 body=1 neck=1 head=1 snout=1 ear=2 tail=1 
   end
 end
 ` },
-    dog: { doc: 'Realistic dog (about 0.6 m at the shoulder), facing +z. Colors: skin, belly, dark; size scales it', src: `
-define animal length=0.75 height=0.58 body=1 neck=1 head=1 snout=1 ear=2 tail=1 curl=35 hoof=0 skin="#c8954f" belly="#e2c08a" dark="#3a2414" eye="#1a1008"
-  let u = height
-  let l = length
-  let g = body
-  let hy = u * (1.0 + 0.32 * neck)
-  let hz = l * (0.47 + 0.12 * neck) + u * 0.06
-  let hs = u * 0.155 * head
-  smooth (u * 0.07) detail 140
-    // body: ribcage, chest, waist, hips
-    sphere 1 at 0 (u * 0.77) (l * 0.12) scale (u * 0.2 * g) (u * 0.25 * g) (l * 0.36) color skin
-    sphere 1 at 0 (u * 0.74) (l * 0.34) scale (u * 0.19 * g) (u * 0.25 * g) (l * 0.17) color skin
-    sphere 1 at 0 (u * 0.62) (l * 0.12) scale (u * 0.15 * g) (u * 0.1 * g) (l * 0.26) color belly
-    sphere 1 at 0 (u * 0.82) (-l * 0.15) scale (u * 0.16 * g) (u * 0.16 * g) (l * 0.26) color skin
-    sphere 1 at 0 (u * 0.86) (-l * 0.36) scale (u * 0.18 * g) (u * 0.18 * g) (l * 0.17) color skin
-    // neck
-    limb from 0 (u * 0.86) (l * 0.38) to 0 (hy - hs * 0.3) (hz - hs * 0.4) radius (u * 0.15 * g) (hs * 0.72) color skin
-    // head: skull, cheeks, muzzle, lower jaw
-    sphere 1 at 0 hy hz scale (hs * 0.95) (hs * 0.9) (hs * 1.1) color skin
-    mirror x
-      sphere 1 at (hs * 0.5) (hy - hs * 0.35) (hz + hs * 0.35) scale (hs * 0.48) (hs * 0.55) (hs * 0.7) color skin
-    end
-    limb from 0 (hy - hs * 0.15) (hz + hs * 0.6) to 0 (hy - hs * 0.35) (hz + hs * (0.7 + 1.5 * snout)) radius (hs * 0.55) (hs * 0.4) color skin
-    limb from 0 (hy - hs * 0.7) (hz + hs * 0.3) to 0 (hy - hs * 0.75) (hz + hs * (0.55 + 1.4 * snout)) radius (hs * 0.36) (hs * 0.28) color belly
-    // legs: shoulder, forearm, wrist, paw – and thigh, gaskin, hock, paw
-    mirror x
-      let fx = u * 0.11 * g
-      let fz = l * 0.38
-      limb from fx (u * 0.82) (fz + l * 0.02) to fx (u * 0.52) (fz - l * 0.05) radius (u * 0.09 * g) (u * 0.06) color skin
-      limb from fx (u * 0.52) (fz - l * 0.05) to fx (u * 0.12) (fz - l * 0.03) radius (u * 0.052) (u * 0.038) color skin
-      limb from fx (u * 0.12) (fz - l * 0.03) to fx (u * 0.05) fz radius (u * 0.038) (u * 0.042) color skin
-      let bx = u * 0.13 * g
-      let bz = -l * 0.36
-      limb from bx (u * 0.86) bz to bx (u * 0.55) (bz + l * 0.11) radius (u * 0.13 * g) (u * 0.07) color skin
-      limb from bx (u * 0.56) (bz + l * 0.11) to bx (u * 0.28) (bz - l * 0.07) radius (u * 0.065) (u * 0.04) color skin
-      limb from bx (u * 0.28) (bz - l * 0.07) to bx (u * 0.07) (bz - l * 0.04) radius (u * 0.038) (u * 0.036) color skin
-      if not hoof
-        sphere 1 at fx (u * 0.04) (fz + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
-        sphere 1 at bx (u * 0.04) (bz - l * 0.02 + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
-      end
-    end
-    // tail
-    limb from 0 (u * 0.93) (-l * 0.5) to 0 (u * (0.93 + sin(curl) * 0.22 * tail)) (-l * 0.5 - u * cos(curl) * 0.28 * tail) to 0 (u * (0.93 + sin(curl) * 0.3 * tail - 0.12 * tail)) (-l * 0.5 - u * cos(curl) * 0.52 * tail) radius (u * 0.045) (u * 0.032) (u * 0.014) color skin
-  end
-  // hooves
-  if hoof
-    mirror x
-      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.11 * body) (u * 0.03) (l * 0.38) color dark material matte
-      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.13 * body) (u * 0.03) (-l * 0.4) color dark material matte
-    end
-  end
-  // nose, eyes, ears
-  sphere (hs * 0.24) at 0 (hy - hs * 0.22) (hz + hs * (0.75 + 1.5 * snout + 0.3)) scale 1.25 0.9 0.9 color dark material shiny
-  mirror x
-    sphere (hs * 0.15) at (hs * 0.48) (hy + hs * 0.12) (hz + hs * 0.8) color eye material shiny
-    if ear == 1
-      cone (hs * 0.36) (hs * 0.85) at (hs * 0.5) (hy + hs * 0.95) (hz - hs * 0.15) rotate -10 0 -14 scale 1 1 0.45 color skin
-    end
-    if ear == 2
-      sphere 1 at (hs * 0.88) (hy - hs * 0.15) (hz - hs * 0.05) rotate 0 0 -12 scale (hs * 0.13) (hs * 0.62) (hs * 0.4) color dark
-    end
-  end
-end
-define dog size=1 skin="#c8954f" belly="#e2c08a" dark="#3a2414"
+    dog: { doc: 'Realistic dog (Labrador, 0.57 m at the shoulder) with floppy ears, facing +z. Colors: skin, belly, dark (nose), ear; size scales it', src: `
+define dog size=1 skin="#d4a15a" belly="#e8c58e" dark="#2a1a10" ear="#c08c48"
   group scale size
-    use animal length 0.75 height 0.58 ear 2 tail 1 curl 35 skin skin belly belly dark dark
+    smooth 0.04 detail 150 texture noise 0.08
+      // body: ribcage, chest, loin, rump, belly
+      ellipsoid 0.15 0.16 0.24 at 0 0.45 0.1 color skin
+      ellipsoid 0.13 0.16 0.12 at 0 0.43 0.28 color skin
+      ellipsoid 0.12 0.12 0.18 at 0 0.47 -0.13 color skin
+      ellipsoid 0.13 0.13 0.13 at 0 0.48 -0.28 color skin
+      ellipsoid 0.11 0.06 0.2 at 0 0.33 0.08 color belly
+      // neck and head
+      limb from 0 0.5 0.28 to 0 0.62 0.4 radius 0.1 0.072 color skin
+      ellipsoid 0.075 0.075 0.088 at 0 0.67 0.44 color skin
+      mirror x
+        ellipsoid 0.05 0.055 0.06 at 0.045 0.635 0.475 color skin
+      end
+      limb from 0 0.655 0.49 to 0 0.64 0.6 radius 0.05 0.042 color skin
+      limb from 0 0.605 0.47 to 0 0.605 0.58 radius 0.034 0.028 color belly
+      mirror x
+        // front leg: upper arm, forearm, wrist, paw
+        limb from 0.09 0.52 0.27 to 0.088 0.32 0.23 radius 0.062 0.045 color skin
+        limb from 0.088 0.32 0.23 to 0.082 0.08 0.245 radius 0.036 0.028 color skin
+        limb from 0.082 0.08 0.245 to 0.082 0.03 0.265 radius 0.027 0.03 color skin
+        ellipsoid 0.033 0.022 0.044 at 0.082 0.022 0.28 color skin
+        // hind leg: thigh, gaskin, hock, paw
+        limb from 0.09 0.5 -0.28 to 0.1 0.32 -0.19 radius 0.085 0.05 color skin
+        limb from 0.1 0.32 -0.19 to 0.09 0.15 -0.3 radius 0.042 0.026 color skin
+        limb from 0.09 0.15 -0.3 to 0.085 0.04 -0.28 radius 0.025 0.026 color skin
+        ellipsoid 0.033 0.022 0.044 at 0.085 0.022 -0.26 color skin
+      end
+      // tail hangs down in a soft curve
+      limb from 0 0.53 -0.38 to 0 0.47 -0.5 to 0 0.34 -0.56 radius 0.036 0.026 0.012 color skin
+    end
+    // floppy ears, nose, eyes
+    mirror x
+      ellipsoid 0.016 0.065 0.042 at 0.078 0.635 0.43 rotate 8 0 -10 color ear
+      sphere 0.012 at 0.036 0.687 0.515 color #120a05 material shiny
+    end
+    ellipsoid 0.023 0.017 0.016 at 0 0.655 0.635 color dark material shiny
   end
 end
 ` },
-    cat: { doc: 'Realistic cat with whiskers (about 0.25 m at the shoulder), facing +z. Colors: skin, belly, dark, eye; size scales it', src: `
-define animal length=0.75 height=0.58 body=1 neck=1 head=1 snout=1 ear=2 tail=1 curl=35 hoof=0 skin="#c8954f" belly="#e2c08a" dark="#3a2414" eye="#1a1008"
-  let u = height
-  let l = length
-  let g = body
-  let hy = u * (1.0 + 0.32 * neck)
-  let hz = l * (0.47 + 0.12 * neck) + u * 0.06
-  let hs = u * 0.155 * head
-  smooth (u * 0.07) detail 140
-    // body: ribcage, chest, waist, hips
-    sphere 1 at 0 (u * 0.77) (l * 0.12) scale (u * 0.2 * g) (u * 0.25 * g) (l * 0.36) color skin
-    sphere 1 at 0 (u * 0.74) (l * 0.34) scale (u * 0.19 * g) (u * 0.25 * g) (l * 0.17) color skin
-    sphere 1 at 0 (u * 0.62) (l * 0.12) scale (u * 0.15 * g) (u * 0.1 * g) (l * 0.26) color belly
-    sphere 1 at 0 (u * 0.82) (-l * 0.15) scale (u * 0.16 * g) (u * 0.16 * g) (l * 0.26) color skin
-    sphere 1 at 0 (u * 0.86) (-l * 0.36) scale (u * 0.18 * g) (u * 0.18 * g) (l * 0.17) color skin
-    // neck
-    limb from 0 (u * 0.86) (l * 0.38) to 0 (hy - hs * 0.3) (hz - hs * 0.4) radius (u * 0.15 * g) (hs * 0.72) color skin
-    // head: skull, cheeks, muzzle, lower jaw
-    sphere 1 at 0 hy hz scale (hs * 0.95) (hs * 0.9) (hs * 1.1) color skin
-    mirror x
-      sphere 1 at (hs * 0.5) (hy - hs * 0.35) (hz + hs * 0.35) scale (hs * 0.48) (hs * 0.55) (hs * 0.7) color skin
+    cat: { doc: 'Realistic cat (0.25 m at the shoulder) with whiskers, slit pupils and a raised tail, facing +z. Colors: skin, belly, dark, eye, pink (ears, nose); size scales it', src: `
+define cat size=1 skin="#d08a4a" belly="#f2dcc0" dark="#3a2414" eye="#9ab02a" pink="#e8a0a0"
+  group scale size
+    smooth 0.02 detail 150 texture noise 0.05
+      // body
+      ellipsoid 0.072 0.08 0.13 at 0 0.2 0.04 color skin
+      ellipsoid 0.066 0.076 0.07 at 0 0.19 0.13 color skin
+      ellipsoid 0.072 0.075 0.085 at 0 0.205 -0.12 color skin
+      ellipsoid 0.058 0.045 0.12 at 0 0.145 0 color belly
+      // neck and round head with a short muzzle
+      limb from 0 0.22 0.14 to 0 0.27 0.185 radius 0.05 0.04 color skin
+      ellipsoid 0.05 0.045 0.047 at 0 0.29 0.2 color skin
+      mirror x
+        ellipsoid 0.03 0.03 0.03 at 0.025 0.275 0.222 color skin
+        ellipsoid 0.014 0.012 0.012 at 0.012 0.268 0.247 color belly
+      end
+      ellipsoid 0.015 0.01 0.012 at 0 0.256 0.238 color belly
+      mirror x
+        // front leg
+        limb from 0.04 0.2 0.13 to 0.038 0.11 0.12 radius 0.028 0.02 color skin
+        limb from 0.038 0.11 0.12 to 0.036 0.025 0.125 radius 0.018 0.014 color skin
+        ellipsoid 0.016 0.012 0.02 at 0.036 0.012 0.135 color skin
+        // hind leg
+        limb from 0.045 0.2 -0.13 to 0.048 0.12 -0.08 radius 0.042 0.022 color skin
+        limb from 0.048 0.12 -0.08 to 0.044 0.06 -0.15 radius 0.018 0.012 color skin
+        limb from 0.044 0.06 -0.15 to 0.04 0.015 -0.13 radius 0.012 0.013 color skin
+        ellipsoid 0.016 0.012 0.02 at 0.04 0.012 -0.118 color skin
+      end
+      // tail curving up
+      limb from 0 0.22 -0.19 to 0 0.2 -0.28 to 0 0.26 -0.36 to 0 0.36 -0.38 radius 0.019 0.012 color skin
     end
-    limb from 0 (hy - hs * 0.15) (hz + hs * 0.6) to 0 (hy - hs * 0.35) (hz + hs * (0.7 + 1.5 * snout)) radius (hs * 0.55) (hs * 0.4) color skin
-    limb from 0 (hy - hs * 0.7) (hz + hs * 0.3) to 0 (hy - hs * 0.75) (hz + hs * (0.55 + 1.4 * snout)) radius (hs * 0.36) (hs * 0.28) color belly
-    // legs: shoulder, forearm, wrist, paw – and thigh, gaskin, hock, paw
+    // ears with pink inside, eyes with slit pupils, nose, whiskers
     mirror x
-      let fx = u * 0.11 * g
-      let fz = l * 0.38
-      limb from fx (u * 0.82) (fz + l * 0.02) to fx (u * 0.52) (fz - l * 0.05) radius (u * 0.09 * g) (u * 0.06) color skin
-      limb from fx (u * 0.52) (fz - l * 0.05) to fx (u * 0.12) (fz - l * 0.03) radius (u * 0.052) (u * 0.038) color skin
-      limb from fx (u * 0.12) (fz - l * 0.03) to fx (u * 0.05) fz radius (u * 0.038) (u * 0.042) color skin
-      let bx = u * 0.13 * g
-      let bz = -l * 0.36
-      limb from bx (u * 0.86) bz to bx (u * 0.55) (bz + l * 0.11) radius (u * 0.13 * g) (u * 0.07) color skin
-      limb from bx (u * 0.56) (bz + l * 0.11) to bx (u * 0.28) (bz - l * 0.07) radius (u * 0.065) (u * 0.04) color skin
-      limb from bx (u * 0.28) (bz - l * 0.07) to bx (u * 0.07) (bz - l * 0.04) radius (u * 0.038) (u * 0.036) color skin
-      if not hoof
-        sphere 1 at fx (u * 0.04) (fz + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
-        sphere 1 at bx (u * 0.04) (bz - l * 0.02 + u * 0.03) scale (u * 0.055) (u * 0.045) (u * 0.075) color skin
+      cone 0.022 0.045 at 0.03 0.33 0.195 rotate -5 0 -18 scale 1 1 0.5 color skin
+      cone 0.014 0.03 at 0.0305 0.327 0.2 rotate -5 0 -18 scale 1 1 0.35 color pink
+      ellipsoid 0.012 0.011 0.006 at 0.021 0.299 0.238 color eye material shiny
+      ellipsoid 0.003 0.009 0.004 at 0.022 0.299 0.242 color black material shiny
+      repeat i in [-1, 0, 1]
+        limb from 0.014 0.268 0.255 to 0.085 (0.266 + i * 0.012) 0.255 radius 0.0015 0.0006 color #f4f4f4
       end
     end
-    // tail
-    limb from 0 (u * 0.93) (-l * 0.5) to 0 (u * (0.93 + sin(curl) * 0.22 * tail)) (-l * 0.5 - u * cos(curl) * 0.28 * tail) to 0 (u * (0.93 + sin(curl) * 0.3 * tail - 0.12 * tail)) (-l * 0.5 - u * cos(curl) * 0.52 * tail) radius (u * 0.045) (u * 0.032) (u * 0.014) color skin
+    ellipsoid 0.008 0.005 0.004 at 0 0.282 0.249 color pink
   end
-  // hooves
-  if hoof
+end
+` },
+    person: { doc: 'A standing person, facing +z. height in meters (1.75); colors skin, shirt, pants, shoes, hair', src: `
+define person height=1.75 skin="#e0ac88" shirt="#3a5f8a" pants="#2e2e38" shoes="#1e1e1e" hair="#3a2414"
+  group scale (height / 1.75)
+    smooth 0.04 detail 150
+      // torso: chest, waist, hips
+      ellipsoid 0.17 0.2 0.11 at 0 1.32 0 color shirt
+      ellipsoid 0.14 0.14 0.095 at 0 1.08 0 color shirt
+      ellipsoid 0.165 0.12 0.11 at 0 0.93 0 color pants
+      // neck and head
+      limb from 0 1.48 0 to 0 1.58 0.01 radius 0.055 0.05 color skin
+      ellipsoid 0.085 0.11 0.1 at 0 1.68 0.01 color skin
+      ellipsoid 0.06 0.05 0.06 at 0 1.6 0.04 color skin
+      ellipsoid 0.016 0.025 0.02 at 0 1.66 0.105 color skin
+      mirror x
+        // arm: shoulder, upper arm, forearm, hand
+        ellipsoid 0.055 0.05 0.055 at 0.165 1.44 0 color shirt
+        limb from 0.19 1.42 0 to 0.235 1.15 -0.02 radius 0.048 0.04 color shirt
+        limb from 0.24 1.15 -0.02 to 0.26 0.9 0.03 radius 0.038 0.03 color skin
+        ellipsoid 0.022 0.05 0.035 at 0.265 0.84 0.04 color skin
+        // leg: thigh, shin, shoe
+        limb from 0.09 0.9 0 to 0.1 0.5 0.01 radius 0.085 0.055 color pants
+        limb from 0.1 0.5 0.01 to 0.1 0.09 -0.01 radius 0.052 0.04 color pants
+        limb from 0.1 0.05 -0.03 to 0.1 0.04 0.13 radius 0.045 0.04 color shoes
+      end
+    end
+    // hair, eyes, ears
+    ellipsoid 0.09 0.07 0.1 at 0 1.75 -0.005 color hair
     mirror x
-      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.11 * body) (u * 0.03) (l * 0.38) color dark material matte
-      cylinder radius (u * 0.05) top (u * 0.042) height (u * 0.06) at (u * 0.13 * body) (u * 0.03) (-l * 0.4) color dark material matte
-    end
-  end
-  // nose, eyes, ears
-  sphere (hs * 0.24) at 0 (hy - hs * 0.22) (hz + hs * (0.75 + 1.5 * snout + 0.3)) scale 1.25 0.9 0.9 color dark material shiny
-  mirror x
-    sphere (hs * 0.15) at (hs * 0.48) (hy + hs * 0.12) (hz + hs * 0.8) color eye material shiny
-    if ear == 1
-      cone (hs * 0.36) (hs * 0.85) at (hs * 0.5) (hy + hs * 0.95) (hz - hs * 0.15) rotate -10 0 -14 scale 1 1 0.45 color skin
-    end
-    if ear == 2
-      sphere 1 at (hs * 0.88) (hy - hs * 0.15) (hz - hs * 0.05) rotate 0 0 -12 scale (hs * 0.13) (hs * 0.62) (hs * 0.4) color dark
+      sphere 0.012 at 0.032 1.69 0.095 color #2a1a10 material shiny
+      ellipsoid 0.012 0.025 0.018 at 0.085 1.68 0 color skin
     end
   end
 end
-define cat size=1 skin="#8a8a8a" belly="#d8d8d8" dark="#2a2a2a" eye="#8aa82a"
+` },
+    bird: { doc: 'Small songbird (robin, about 0.2 m high), facing +z. Colors: body, belly, wing, beak; size scales it', src: `
+define bird size=1 body="#c8442a" belly="#e8a060" wing="#5a2a1a" beak="#e8b020"
   group scale size
-    use animal length 0.5 height 0.25 body 1 neck 0.55 head 1.3 snout 0.25 ear 1 tail 2.2 curl 70 skin skin belly belly dark dark eye eye
-    // whiskers
+    smooth 0.01 detail 120
+      ellipsoid 0.05 0.045 0.07 at 0 0.12 0 rotate -15 0 0 color body
+      ellipsoid 0.04 0.035 0.05 at 0 0.105 0.02 color belly
+      ellipsoid 0.032 0.032 0.034 at 0 0.17 0.055 color body
+    end
+    cone 0.012 0.03 at 0 0.165 0.1 rotate 90 0 0 color beak
     mirror x
-      repeat i in [-1, 0, 1]
-        limb from 0.025 0.3 0.335 to 0.1 (0.305 + i * 0.012) 0.34 radius 0.002 0.0008 color #eeeeee
+      sphere 0.006 at 0.022 0.178 0.075 color black material shiny
+      ellipsoid 0.012 0.03 0.065 at 0.045 0.13 -0.015 rotate -20 0 0 color wing
+      limb from 0.012 0.085 0.0 to 0.013 0.04 0.005 to 0.012 0.01 0.0 radius 0.004 0.003 color beak
+      limb from 0.012 0.01 0.0 to 0.012 0.005 0.02 radius 0.002 0.0015 color beak
+    end
+    ellipsoid 0.03 0.006 0.06 at 0 0.1 -0.09 rotate -25 0 0 color wing
+  end
+end
+` },
+    fish: { doc: 'Fish with scales and fins, swimming along +z (0.4 m long, its middle at y = 0.3). Colors: body, belly, fin; size scales it', src: `
+define fish size=1 body="#3a7ab0" belly="#e8eef2" fin="#2a5a88"
+  group scale size
+    smooth 0.02 detail 120 texture scales 0.02
+      ellipsoid 0.05 0.09 0.2 at 0 0.3 0 color body
+      ellipsoid 0.04 0.05 0.16 at 0 0.25 0.01 color belly
+      limb from 0 0.3 -0.15 to 0 0.3 -0.24 radius 0.035 0.012 color body
+    end
+    // tail fin, top fin, side fins, eyes, mouth
+    extrude depth 0.006 at 0 0.3 -0.24 rotate 0 90 0 color fin
+      point 0 0
+      point 0.12 0.08
+      point 0.1 0
+      point 0.12 -0.08
+    end
+    extrude depth 0.006 at 0 0.37 0 rotate 0 90 0 color fin
+      point 0.08 0
+      point -0.05 0.07
+      point -0.1 0.02
+    end
+    mirror x
+      ellipsoid 0.004 0.02 0.04 at 0.045 0.26 0.07 rotate 20 30 0 color fin
+      sphere 0.016 at 0.035 0.33 0.13 color white material shiny
+      sphere 0.009 at 0.045 0.33 0.135 color black material shiny
+    end
+    ellipsoid 0.012 0.008 0.006 at 0 0.29 0.198 color #803040
+  end
+end
+` },
+    snake: { doc: 'Snake lying in an S-curve with its head raised, facing +z. length in meters (2); colors skin, belly, tongue', src: `
+define snake length=2 skin="#5a7a2a" belly="#d8c890" tongue="#c02020"
+  group scale (length / 2)
+    smooth 0.015 detail 140 texture scales 0.02
+      // body: an S-curve on the ground, the front part rises up
+      pipe radius 0.04 color skin
+        repeat 40 as i
+          let t = i / 39
+          let y = 0.042 + max(0, t - 0.8) * 1.1
+          point (sin(t * 540) * 0.25 * (1.1 - t)) y (t * 1.6 - 0.9) (0.008 + sin(min(1, t * 1.6) * 90) * 0.037)
+        end
       end
+      ellipsoid 0.038 0.026 0.058 at 0 0.27 0.73 rotate 10 0 0 color skin
+    end
+    mirror x
+      sphere 0.008 at 0.026 0.285 0.76 color #e0c020 material shiny
+    end
+    limb from 0 0.262 0.785 to 0 0.258 0.82 radius 0.003 0.002 color tongue
+  end
+end
+` },
+    spider: { doc: 'Spider with eight bent legs (about 0.3 m wide). Colors: body, marks; size scales it', src: `
+define spider size=1 body="#2a2420" marks="#c04020"
+  group scale size
+    smooth 0.01 detail 120
+      ellipsoid 0.05 0.04 0.06 at 0 0.08 -0.06 color body
+      ellipsoid 0.03 0.022 0.035 at 0 0.065 0.02 color body
+    end
+    ellipsoid 0.02 0.008 0.02 at 0 0.12 -0.07 color marks
+    mirror x
+      repeat i in [0, 1, 2, 3]
+        let a = 50 - i * 32
+        let dx = sin(a + 90) * 0.0
+        limb from 0.02 0.065 (0.03 - i * 0.012) to (0.02 + cos(a) * 0.07) 0.12 (0.03 - i * 0.012 + sin(a) * 0.07) to (0.02 + cos(a) * 0.13) 0.0 (0.03 - i * 0.012 + sin(a) * 0.13) radius 0.006 0.003 color body
+      end
+      sphere 0.005 at 0.008 0.075 0.052 color #c02020 material shiny
     end
   end
+end
+` },
+    car: { doc: 'Car about 4.3 m long with wheels, windows and lights, facing +z. Colors: paint, tint (windows), trim', src: `
+define car paint="#b02020" tint="#1a2530" trim="#202020"
+  // a car about 4.3 long, facing +z
+  smooth 0.06 detail 120
+    box 1.75 0.5 4.2 round 0.18 at 0 0.55 0 color paint material shiny
+    ellipsoid 0.86 0.2 0.6 at 0 0.66 1.55 color paint material shiny
+  end
+  // cabin: glass all around, roof and pillars in the paint color
+  box 1.55 0.34 1.9 round 0.14 at 0 0.93 -0.3 color tint material glass
+  box 1.5 0.06 1.35 round 0.03 at 0 1.1 -0.38 color paint material shiny
+  mirror x
+    box 0.06 0.34 0.08 at 0.72 0.93 0.55 rotate -30 0 0 color paint material shiny
+    // wheels, lights, mirrors
+    use wheel radius 0.34 width 0.24 at 0.8 0.34 1.3
+    use wheel radius 0.34 width 0.24 at 0.8 0.34 -1.35
+    ellipsoid 0.16 0.06 0.03 at 0.62 0.62 2.08 color #f4f0d0 material glow
+    ellipsoid 0.16 0.05 0.03 at 0.65 0.66 -2.08 color #ff2020 material glow
+    ellipsoid 0.06 0.04 0.08 at 0.86 0.92 0.6 color paint material shiny
+  end
+  box 1.0 0.12 0.04 at 0 0.42 2.1 color trim
+  box 1.6 0.1 0.06 at 0 0.35 -2.08 color trim
+end
+` },
+    airplane: { doc: 'Small propeller airplane about 8 m long, facing +z. Colors: paint, stripe, tint (cockpit)', src: `
+define airplane paint="#f2f2f2" stripe="#1a4a9a" tint="#1a2530"
+  // small airplane about 8 long, facing +z
+  smooth 0.08 detail 120
+    limb from 0 1.5 3.6 to 0 1.55 2 to 0 1.6 -1 to 0 1.9 -4.2 radius 0.25 0.65 0.6 0.12 color paint
+  end
+  ellipsoid 0.45 0.32 0.9 at 0 2.05 1.4 color tint material glass
+  // wings, tail, propeller, wheels
+  mirror x
+    extrude depth 0.12 at 0 1.4 0.6 rotate 90 0 0 color paint
+      point 0 0.7
+      point 4.6 0.2
+      point 4.6 -0.6
+      point 0 -0.9
+    end
+    box 0.6 0.13 0.25 at 3.8 1.41 0 color stripe
+    extrude depth 0.06 at 0 1.9 -3.8 rotate 90 0 0 color paint
+      point 0 0.5
+      point 1.5 -0.1
+      point 1.5 -0.5
+      point 0 -0.6
+    end
+    limb from 0.6 1.3 1.1 to 0.8 0.35 1.1 radius 0.05 0.04 color #808080
+    use wheel radius 0.22 width 0.12 at 0.82 0.22 1.1
+  end
+  extrude depth 0.06 at 0 1.9 -3.6 rotate 0 90 0 color stripe
+    point 0.6 0
+    point -0.6 1.4
+    point -1.1 1.4
+    point -0.8 0
+  end
+  sphere 0.2 at 0 1.5 3.75 color #303030 material metal
+  repeat i in [0, 120, 240]
+    box 0.12 1.3 0.04 at 0 1.5 3.85 rotate 0 0 i color #303030 material metal
+  end
+end
+` },
+    boat: { doc: 'Sailing boat about 6 m long with deck, cabin, mast and two sails, facing +z. Colors: paint (cabin), hull, deck', src: `
+define boat paint="#f0f0f0" hull="#1a3a6a" deck="#b08050"
+  // a small sailing boat about 6 long, facing +z
+  subtract
+    smooth 0.1 detail 120
+      ellipsoid 1.1 0.9 3.0 at 0 0.6 0 color hull
+      limb from 0 0.6 2 to 0 0.6 3.1 radius 0.6 0.05 color hull
+    end
+    box 4 2 8 at 0 1.85 0
+  end
+  box 1.9 0.06 5.2 round 0.03 at 0 0.82 -0.1 color deck texture planks 0.3
+  box 1.1 0.5 1.4 round 0.08 at 0 1.1 -1.0 color paint
+  cylinder 0.06 6 at 0 3.8 0.5 color #c0a070
+  extrude depth 0.02 at 0 1.1 0.55 rotate 0 90 0 color white
+    point 0 0
+    point 0 5.2
+    point -2.2 0
+  end
+  extrude depth 0.02 at 0 1.4 0.65 rotate 0 -90 0 color white
+    point 0 0
+    point 0 4.6
+    point -2.4 0
+  end
+end
+` },
+    flower: { doc: 'Flower on a stem. height in meters (0.5), count = number of petals; colors petals, center, stem', src: `
+define flower height=0.5 petals="#e04070" center="#f0c020" stem="#3a7a2a" count=10
+  limb from 0 0 0 to 0.02 (height * 0.5) 0 to 0 height 0.02 radius 0.008 0.006 color stem
+  ellipsoid 0.05 0.008 0.02 at 0.04 (height * 0.4) 0 rotate 0 0 25 color stem
+  group at 0 height 0.02 rotate 20 0 0
+    sphere 0.022 at 0 0.01 0 scale 1 0.6 1 color center texture dots 0.01 #a06010
+    repeat count as i
+      ellipsoid 0.045 0.006 0.018 at (cos(i * 360 / count) * 0.045) 0.005 (sin(i * 360 / count) * 0.045) rotate 0 (-i * 360 / count) 10 color petals
+    end
+  end
+end
+` },
+    cactus: { doc: 'Cactus with two arms, spines and a flower on top. height in meters (1.6); colors skin, spines', src: `
+define cactus height=1.6 skin="#4a7a3a" spines="#f0e8c0"
+  smooth 0.05 detail 120
+    limb from 0 0 0 to 0 (height * 0.6) 0 to 0 height 0 radius 0.2 0.19 0.15 color skin
+    limb from 0 (height * 0.42) 0 to 0.32 (height * 0.45) 0 to 0.36 (height * 0.75) 0 radius 0.1 0.09 0.08 color skin
+    limb from 0 (height * 0.55) 0 to -0.28 (height * 0.56) 0 to -0.3 (height * 0.8) 0 radius 0.09 0.08 0.07 color skin
+  end
+  seed 2
+  repeat 70 as i
+    let a = random(0, 360)
+    let y = random(0.05, height * 0.98)
+    let r = 0.2 - y / height * 0.05
+    cone 0.006 0.04 at (cos(a) * r) y (sin(a) * r) rotate 0 (-a) -90 color spines
+  end
+  sphere 0.05 at 0 (height + 0.03) 0 color #e04060
 end
 ` },
     horse: { doc: 'Realistic horse with mane, tail and hooves (about 1.6 m at the withers), facing +z. Colors: skin, dark (mane, tail), hoof, white (blaze); size scales it', src: `
@@ -2830,10 +3015,17 @@ end` },
             start++;
           }
           const props = readProps(s.words, start, ctx.env, [...allowed, 'ground']);
-          if (lead.length) shortSize(s.shape, lead, props);
+          let radii = null;
+          if (s.ellipsoid) {
+            if (lead.length !== 1 && lead.length !== 3) throw new ClayError('This is how ellipsoid works:  ellipsoid 0.3 0.4 0.6 at 0 1 0   (radius in x, y and z)');
+            if (lead.some((r) => !(r > 0))) throw new ClayError('The radii of an ellipsoid must be greater than 0.');
+            radii = lead.length === 1 ? [lead[0], lead[0], lead[0]] : lead;
+            props.radius = [1];
+          } else if (lead.length) shortSize(s.shape, lead, props);
           countShape();
           const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
           if (content !== null) node.text = content;
+          if (radii) node.scale = node.scale.map((v, i) => v * radii[i]);
           if (props.ground) {
             if (props.on) throw new ClayError('"ground" and "on" don\'t go together: "on" already puts the shape on a surface.');
             putOnGround(node);
@@ -3207,10 +3399,24 @@ end` },
             }
             break;
           }
-          if (i < s.words.length && !(kw(s.words[i]) in PROPS)) {
+          // Values by name may also come after at, rotate …:  flower at 1 0 0 height 0.4
+          let rest = s.words;
+          if (i < s.words.length) {
+            rest = s.words.slice(0, i);
+            for (let j = i; j < s.words.length; j++) {
+              const w = s.words[j];
+              const idx = typeof w === 'string' && !ctx.env.has(w) && j > i ? def.params.findIndex((prm) => prm.name.toLowerCase() === w.toLowerCase()) : -1;
+              if (idx >= 0 && j + 1 < s.words.length) {
+                values[idx] = argValue(s.words[j + 1], def.params[idx]);
+                named = true;
+                j++;
+              } else rest.push(w);
+            }
+          }
+          if (i < rest.length && !(kw(rest[i]) in PROPS)) {
             const own = def.params.map((prm) => prm.name);
-            if (s.k === 'call' && !named && pos >= def.params.length) throw new ClayError(`"${def.name}" takes ${def.params.length} value(s) (${own.join(', ')}), but got more: "${s.words[i]}".`);
-            throw new ClayError(`"${def.name}" has no value "${s.words[i]}".${suggest(String(s.words[i]).toLowerCase(), own)} Its values: ${own.join(', ') || 'none'}.`);
+            if (s.k === 'call' && !named && pos >= def.params.length) throw new ClayError(`"${def.name}" takes ${def.params.length} value(s) (${own.join(', ')}), but got more: "${rest[i]}".`);
+            throw new ClayError(`"${def.name}" has no value "${rest[i]}".${suggest(String(rest[i]).toLowerCase(), own)} Its values: ${own.join(', ') || 'none'}.`);
           }
           const missing = def.params.filter((prm, idx) => values[idx] === undefined && prm.def === null);
           if (missing.length) {
@@ -3223,8 +3429,15 @@ end` },
           }
           def.params.forEach((prm, idx) => { if (values[idx] === undefined) values[idx] = evalExpr(prm.def, def.env); });
           try {
-            instance(def, values, s.words, i, ctx, s);
+            instance(def, values, rest, i, ctx, s);
           } catch (err) {
+            // A typo in a value name:  flower hight 2  →  Did you mean "height"?
+            const m = err instanceof ClayError && /^I don't know "([^"]+)" here/.exec(err.message);
+            if (m) {
+              const own = def.params.map((prm) => prm.name);
+              const hint = suggest(m[1].toLowerCase(), own);
+              if (hint) err.message = `"${def.name}" has no value "${m[1]}".${hint} Its values: ${own.join(', ')}.`;
+            }
             if (def.lib && err instanceof ClayError && !String(err.message).startsWith('In the part')) {
               err.message = `In the part "${def.name}": ${err.message}`;
               err.line = s.line;
