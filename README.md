@@ -53,6 +53,11 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
+**Discord status (1.1.2):**
+- While ClayStudio is open, Discord shows it with its logo ("Building a 3D model")
+- Help → Discord status: switch it off, or also show the model name (off by default)
+- Talks only to the Discord app on your PC; without Discord nothing happens
+
 **Addons window (1.1.1):**
 - New **🧩 Addons** button in the top bar: the texture pack and Sculta in one place, with a short Sculta guide and a ▶ Try an example button
 - Once Sculta is installed, Claude (MCP) uses it by itself for exact parts

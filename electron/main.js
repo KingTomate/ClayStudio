@@ -9,6 +9,7 @@ const { setupAi } = require('./ai');
 const { setupUpdater } = require('./updater');
 const { setupTextures } = require('./textures');
 const { setupSculta, spec: scultaSpec } = require('./sculta');
+const discord = require('./discord');
 
 const ROOT = path.join(__dirname, '..');
 const ICON = path.join(ROOT, 'build', 'icon.png');
@@ -45,6 +46,7 @@ if (!app.requestSingleInstanceLock()) {
     setupUpdater();
     setupTextures();
     setupSculta();
+    discord.setupDiscord(win);
   });
 }
 
@@ -209,6 +211,13 @@ function buildMenu() {
         { label: 'Language Guide (online)', click: () => shell.openExternal('https://github.com/KingTomate/ClayStudio/blob/main/LANGUAGE.md') },
         { type: 'separator' },
         { label: 'Addons (textures, Sculta) …', click: send('addons') },
+        {
+          label: 'Discord status',
+          submenu: [
+            { label: 'Show "ClayStudio" on Discord', type: 'checkbox', checked: discord.discordSettings().enabled, click: (item) => discord.setEnabled(item.checked) },
+            { label: 'Also show the model name', type: 'checkbox', checked: discord.discordSettings().showName, click: (item) => discord.setShowName(item.checked) },
+          ],
+        },
         { label: 'Versions and Updates …', click: send('versions') },
         {
           label: 'About ClayStudio',
