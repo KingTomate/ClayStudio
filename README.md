@@ -53,6 +53,12 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
 
+**Sculta addon (1.0.12):**
+- Exact, hard parts in your Clay code: `sculta "case" at 0 0 0 … end` holds [Sculta](https://github.com/wrong-nebula/sculta) code – clean holes, beveled edges, gears, threads, 3D text
+- Sculta is a separate open-source program (by wrong-nebula, GPL-3.0). It is **not** part of ClayStudio: download it once in the app – click the version (top left) → **⬇ Download Sculta** (4 MB, the official release, checked after the download)
+- Sculta parts work with `at`, `rotate`, `color`, `subtract`/`union`, sliders (`{w}` puts in a Clay value) and every export; Sculta errors point at the right line
+- For AI agents: `sculta_reference` returns the Sculta language and tells whether the addon is installed
+
 **Quick tabs and better examples (1.0.11):**
 - Switching back to a tab shows its model at once – it is kept built instead of being made again (the last 4 tabs)
 - Closing a tab and opening a new one no longer stutters; the outliner stays fast with thousands of shapes
@@ -206,7 +212,7 @@ const { nodes, shapes } = Clay.run('cube size 2 at 0 1 0');
 
 ## Built with
 
-[three.js](https://threejs.org) (3D graphics), [three-bvh-csg](https://github.com/gkjohnson/three-bvh-csg) (boolean operations), [Electron](https://www.electronjs.org) (desktop app), font "Droid Sans" (Apache 2.0).
+[three.js](https://threejs.org) (3D graphics), [three-bvh-csg](https://github.com/gkjohnson/three-bvh-csg) (boolean operations), [Electron](https://www.electronjs.org) (desktop app), font "Droid Sans" (Apache 2.0). Optional addon, downloaded separately and not included: [Sculta](https://github.com/wrong-nebula/sculta) (GPL-3.0).
 
 ## License
 

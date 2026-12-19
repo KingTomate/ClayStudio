@@ -471,5 +471,29 @@ check('pack catalog matches the app pin', () => {
 });
 Clay.setPhotoTextures([]);
 
+console.log('Sculta addon block (1.0.12):');
+check('sculta block keeps its code as text', () => {
+  const n = Clay.run('let w = 3\nsculta "case" at 0 1 0 color red\n  # note\n  body = box({w}, 2, 0.4) | bevel(vertical, 0.2)\n  x = 7 // 2\nend\ncube').nodes[0];
+  assert(n.type === 'sculta' && n.label === 'case' && n.color === 'red' && n.position[1] === 1, JSON.stringify(n));
+  assert(n.code.includes('box(3, 2, 0.4)') && n.code.includes('7 // 2') && n.code.includes('# note'), n.code);
+});
+check('sculta vector values become tuples', () => {
+  const n = Clay.run('let p = [1, 2, 3]\nsculta\n  a = box(1,1,1) | move{p}\nend').nodes[0];
+  assert(n.code.includes('move(1, 2, 3)'), n.code);
+});
+check('sculta end stands alone', () => expectError('sculta\n  a = box(1,1,1)\nend at 1 0 0', 3, 'after "end"'));
+check('sculta needs end', () => expectError('sculta\n  a = box(1,1,1)', 1, 'needs an "end"'));
+check('sculta block may not be empty', () => expectError('sculta\nend', 1, 'empty'));
+check('sculta not inside smooth', () => expectError('smooth\n  sculta\n    a = box(1,1,1)\n  end\nend', 1, "can't be inside"));
+check('sculta inside subtract', () => {
+  const n = Clay.run('subtract\n  cube size 2\n  sculta\n    a = cyl(0.3, 3)\n  end\nend').nodes[0];
+  assert(n.children[1].type === 'sculta', 'missing');
+});
+check('autoClose skips sculta lines', () => {
+  const out = Clay.autoClose('group\n  sculta\n    a = box(1,1,1) | mirror(x)');
+  const r = Clay.run(out);
+  assert(r.nodes[0].children[0].type === 'sculta', out);
+});
+
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');
 process.exit(failed ? 1 : 0);

@@ -8,6 +8,7 @@ const { spawnSync } = require('child_process');
 const { setupAi } = require('./ai');
 const { setupUpdater } = require('./updater');
 const { setupTextures } = require('./textures');
+const { setupSculta, spec: scultaSpec } = require('./sculta');
 
 const ROOT = path.join(__dirname, '..');
 const ICON = path.join(ROOT, 'build', 'icon.png');
@@ -43,6 +44,7 @@ if (!app.requestSingleInstanceLock()) {
     setupAi();
     setupUpdater();
     setupTextures();
+    setupSculta();
   });
 }
 
@@ -418,6 +420,7 @@ function listBackups() {
 async function handleRpc(method, params) {
   if (method === 'reference') return fs.readFileSync(path.join(ROOT, 'LANGUAGE.md'), 'utf8');
   if (method === 'version') return { app: CLAY_VERSION };
+  if (method === 'sculta_reference') return scultaSpec(params && params.topic);
   if (method === 'set_code') {
     // Save what is there now, so it can always be brought back
     try {

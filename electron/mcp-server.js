@@ -235,6 +235,32 @@ const TOOLS = [
     },
   },
   {
+    name: 'sculta_reference',
+    description: 'Exact, hard parts (clean holes, beveled edges, gears, threads, 3D text, CAD-like parts) can be written in Clay as a  sculta "name" at x y z … end  block that holds Sculta-Pipe code; ClayStudio runs it with the optional Sculta addon. Returns the Sculta-Pipe language reference and whether the addon is installed. Read it before writing a sculta block. topic (optional): deform, curves, uv, remesh or scene for more detail.',
+    inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'Optional: deform, curves, uv, remesh or scene.' } } },
+    run: async (a) => {
+      const r = await call('sculta_reference', { topic: a.topic });
+      if (!r.installed) {
+        return text('The Sculta addon is NOT installed. Ask the user to click the version (top left in ClayStudio) → "Download Sculta" (about 4 MB, from the official Sculta release). Until then, build hard parts with Clay (box … round, subtract, bevel, extrude, use gear).');
+      }
+      return text([
+        `Sculta ${r.version} is installed. Use it inside Clay like this:`,
+        '',
+        'sculta "case" at 0 0 0 color #c04a30',
+        '  body = box(4, 2, 0.4) | bevel(vertical, 0.2) | cut(cyl(0.5, 1))',
+        'end',
+        '',
+        'Rules in ClayStudio: the lines between sculta and end are Sculta-Pipe, not Clay. Every named part is shown. In Sculta z points UP (ClayStudio turns the result so it stands upright; Clay y = Sculta z).',
+        'The sculta line takes at / rotate / scale / name / color / material / texture. Without color the Sculta colors (| color(r,g,b), 0..1) are kept.',
+        '{expr} inside the block is replaced by a Clay value (param sliders, let variables). File access is off (no load()). Not allowed inside smooth/sculpt; fine inside group, subtract, union.',
+        'Errors from Sculta show up as normal build errors on the sculta line.',
+        '',
+        'Sculta-Pipe reference:',
+        r.text,
+      ].join('\n'));
+    },
+  },
+  {
     name: 'list_textures',
     description: 'Lists the surface textures: ready-made patterns (wood, brick, marble, roof, rust, carbon …, tinted with the part color) and photo textures from the texture pack (oak_floor, red_brick, slate_roof, forest_floor, rusty_metal …, real colors) with their tile size. Use them in code as  texture NAME [tile size] [second color], e.g.  box … color #b0482c texture brick 0.5 – or give named parts a texture with set_texture.',
     inputSchema: { type: 'object', properties: {} },
@@ -460,6 +486,7 @@ const INSTRUCTIONS = [
   'edit_code takes several edits at once (one rebuild). Before set_code the old code is backed up (restore_backup).',
   'Sculpt details like clay with the sculpt tool (draw, carve, smooth, flatten, grab on a named part: eye sockets, muscles, wrinkles, noses) – or write  sculpt … stroke … end  blocks yourself.',
   'Photo textures (texture pack, if the user downloaded it): texture oak_floor / red_brick / slate_roof / forest_floor / rusty_metal … – see list_textures.',
+  'For exact, hard parts (clean holes, bevels, gears, threads, CAD-like parts) there is the optional Sculta addon: a  sculta "name" … end  block with Sculta-Pipe code – call sculta_reference first.',
   'Make surfaces look real with textures: add  texture brick / wood / planks / marble / stone / tiles / roof / rust / grass / concrete / carbon / fabric …  to a shape (tinted by its color, optional tile size and second color), or call set_texture for named parts. list_textures shows them all.',
 ].join(' ');
 

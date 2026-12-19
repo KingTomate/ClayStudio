@@ -784,6 +784,26 @@ end
 - Brushes in German: `auftragen`, `graben`, `glätten`, `abflachen`, `ziehen`; `formen` = `sculpt`, `strich` = `stroke`.
 - Parts made several times from one line (repeat, array, define) can't be sculpted by clicking – sculpt the original or write the strokes into the code.
 
+### `sculta` – exact hard parts (Sculta addon)
+
+[Sculta](https://github.com/wrong-nebula/sculta) is a separate, open-source 3D engine (by wrong-nebula, GPL-3.0) for exact, hard parts: clean holes, beveled edges, gears, threads, text. ClayStudio doesn't ship it – download it once in the app: click the **version** (top left) → **Download Sculta**. ClayStudio then runs it as its own program.
+
+```
+sculta "case" at 0 0 0 color #c04a30
+  body = box(4, 2, 0.4) | bevel(vertical, 0.2)
+  body = body | cut(cyl(0.5, 1)) | cut(cyl(0.2, 1), at=[(-1.5,-0.6,0), (1.5,-0.6,0), (-1.5,0.6,0), (1.5,0.6,0)])
+  knob = gear(12, m=0.1, h=0.3, bore=0.1, at=(1.2, 0, 0.35))
+end
+```
+
+- The lines between `sculta` and `end` are **Sculta code** (Sculta-Pipe), not Clay. Every named part (`body = …`) is shown. Sculta's own commands: `box cyl cone sphere torus pipe revolve extrude2d loft gear thread text3d` and `| cut add intersect bevel shell subsurf mirror array radial move rot scale`. Full list: `sculta spec` in a terminal, or the Sculta page.
+- **In Sculta, z points up** (in Clay it is y). The finished part is turned so that it stands upright in ClayStudio.
+- The `sculta` line takes the normal properties: `at`, `rotate`, `scale`, `name`, `color`, `material`, `texture`. Without `color` the part keeps Sculta's colors (`| color(0.8, 0.3, 0.2)`).
+- `{expr}` inside the code puts in a Clay value, so sliders work: `param w 4 from 1 to 8` and then `box({w}, 2, 0.4)`.
+- A sculta part can be used in `subtract` / `union` / `intersect` and in groups, but not inside `smooth` or `sculpt`.
+- For safety Sculta runs without file access (no `load("…")`).
+- Files with `sculta` blocks need the addon on every computer that opens them.
+
 ### `bevel`, `shell` and `subdivide`
 
 - `bevel 0.05 … end` – rounds every edge of the shapes inside, also edges made with `subtract`.

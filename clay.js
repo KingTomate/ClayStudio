@@ -33,7 +33,7 @@
   // Combining shapes (boolean)
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
   const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'sculpt', 'deform', 'loft', 'section',
-    'scatter', 'along', 'bevel', 'shell', 'subdivide', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
+    'sculta', 'scatter', 'along', 'bevel', 'shell', 'subdivide', ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
   const STATEMENT_WORDS = ['let', 'seed', 'color', 'material', 'opacity', 'texture', 'stroke', 'point', 'fn', 'pose', 'ellipse', 'rect', 'param', 'use'];
   const HELPER_WORDS = ['as', 'times', 'from', 'to', 'step', 'in'];
 
@@ -191,7 +191,7 @@
   const isReserved = (name) => ALL_KEYWORDS.has(kw(name));
   const isIdent = (s) => /^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/.test(s);
   const BLOCK_OPENERS = ['repeat', 'group', 'define', 'if', 'else', 'mirror', 'array', 'joint', 'smooth', 'sculpt', 'deform', 'loft', 'section',
-    'scatter', 'along', 'bevel', 'shell', 'subdivide',
+    'sculta', 'scatter', 'along', 'bevel', 'shell', 'subdivide',
     ...DEFORM_WORDS, ...CSG_WORDS, ...Object.keys(POINT_SHAPES)];
 
   // ---------------------------------------------------------------------------
@@ -721,6 +721,26 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
           }
           if (words.length > 1) throw new ClayError(`Nothing may come after "${words[0]}".`, line);
           return { body, endWord: k };
+        }
+
+        if (k === 'sculta') {
+          // sculta "case" at 0 0 0   ...Sculta-Pipe code...   end
+          // The lines inside are not Clay: they go unchanged to the Sculta addon.
+          const raw = [];
+          let closed = false;
+          while (i < lines.length) {
+            const t = lines[i].replace(/#.*$/, '').trim().toLowerCase();
+            i++;
+            if (t === 'end' || t === 'ende') { closed = true; break; }
+            if (/^(end|ende)\s/.test(t)) throw new ClayError('Nothing may come after "end". Put at, color … on the "sculta" line.', i);
+            raw.push(lines[i - 1]);
+          }
+          if (!closed) throw new ClayError('"sculta" needs an "end" on its own line.', line);
+          let w = words.slice(1);
+          let nameWord = null;
+          if (w.length && /^".*"$/.test(w[0])) { nameWord = w[0]; w = w.slice(1); }
+          body.push({ k: 'sculta', nameWord, words: w, code: raw.join('\n'), line });
+          continue;
         }
 
         const assign = ASSIGN_RE.exec(text);
@@ -2069,6 +2089,8 @@ end` },
 
   const LIMITS = { shapes: 20000, steps: 1000000, depth: 40 };
 
+  const hasSculta = (nodes) => nodes.some((n) => n.type === 'sculta' || (n.children && hasSculta(n.children)));
+
   function transformOf(props) {
     let rotation = [0, 0, 0];
     if (props.rotate) rotation = props.rotate.length === 1 ? [0, props.rotate[0], 0] : props.rotate.slice();
@@ -2190,10 +2212,13 @@ end` },
   function autoClose(src) {
     const lines = String(src).replace(/\r/g, '').split('\n');
     let depth = 0;
+    let raw = false;
     for (const l of lines) {
+      if (raw) { if (/^(end|ende)(\s|$)/i.test(l.replace(/#.*$/, '').trim())) { raw = false; depth = Math.max(0, depth - 1); } continue; }
       const t = stripComment(l).trim();
       if (!t) continue;
       const w = kw(t.split(/\s+/)[0]);
+      if (w === 'sculta') { raw = true; depth++; continue; }
       if (w === 'end') depth = Math.max(0, depth - 1);
       else if (w !== 'else' && opensBlock(l)) depth++;
     }
@@ -2506,6 +2531,25 @@ end` },
           push(ctx, node);
           return;
         }
+        case 'sculta': {
+          const props = readProps(s.words, 0, ctx.env, GROUP_PROPS);
+          if (s.nameWord && !props.name) props.name = wordValue(s.nameWord, ctx.env);
+          // {expr} inside the code is replaced by its Clay value, so sliders and variables work
+          const code = s.code.replace(/\{([^{}\n]+)\}/g, (_m, expr) => {
+            const v = evalExpr(expr.trim(), ctx.env);
+            if (typeof v === 'number') return String(Math.round(v * 1e6) / 1e6);
+            if (Array.isArray(v)) return '(' + v.map((x) => Math.round(num(x) * 1e6) / 1e6).join(', ') + ')';
+            return String(v);
+          });
+          if (!/\S/.test(code)) throw new ClayError('The sculta block is empty. For example:  body = box(2, 1, 0.5) | bevel(vertical, 0.1)', s.line);
+          countShape();
+          const style = styleOf(ctx.style, props);
+          const node = Object.assign({ type: 'sculta', code, children: [], line: s.line, color: props.color ? style.color : null,
+            material: style.material, opacity: style.opacity, texture: style.texture || null }, transformOf(props));
+          place(node, props);
+          push(ctx, node);
+          return;
+        }
         case 'joint': {
           const name = wordValue(s.nameWord, ctx.env);
           const props = readProps(s.words, 0, ctx.env, GROUP_PROPS.filter((p) => p !== 'name'));
@@ -2539,6 +2583,7 @@ end` },
             const frame = frameOf(ctx, node);
             execBlock(s.body, child(ctx, { style, out: node.children, mat: frame, strokes: node.strokes, strokeMat: frame }));
             if (!node.children.length) throw new ClayError('"sculpt" needs at least one shape inside to start from, e.g.  sphere radius 1');
+            if (hasSculta(node.children)) throw new ClayError('A sculta part can\'t be inside "sculpt". Put it next to the sculpt block.');
             node.material = style.material;
             node.opacity = style.opacity;
             node.texture = style.texture || null;
@@ -2553,6 +2598,7 @@ end` },
           place(node, props);
           execBlock(s.body, child(ctx, { style, out: node.children, mat: frameOf(ctx, node) }));
           if (!node.children.length) throw new ClayError('"smooth" needs at least one shape inside.');
+          if (hasSculta(node.children)) throw new ClayError(`A sculta part can't be inside "${s.op || 'smooth'}". Put it next to the block, or use subtract / union.`);
           push(ctx, node);
           return;
         }

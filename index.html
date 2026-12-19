@@ -332,6 +332,7 @@ cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
         <tr><td>param h 3 from 1 to 8</td><td>Variable with a slider in the 3D view</td></tr>
         <tr><td>sculpt … stroke … end</td><td>Shape like clay: <b>✋ Sculpt (B)</b> above the 3D view, brushes draw carve smooth flatten grab – every stroke becomes a <code>stroke</code> line</td></tr>
         <tr><td>bevel 0.05 · shell 0.1 · subdivide 2</td><td>Blocks: round edges · make hollow · smooth like Blender</td></tr>
+        <tr><td>sculta "case" at 0 0 0 … end</td><td>Exact hard part from the <b>Sculta addon</b> (download: click the version, top left). Inside is Sculta code, e.g. <code>body = box(4, 2, 0.4) | bevel(vertical, 0.2) | cut(cyl(0.5, 1))</code>. Sculta's z points up; <code>{h}</code> puts in a Clay value</td></tr>
       </table>
       <p>Tabs above the code: every tab is its own scene (<b>Ctrl+T</b> new, <b>Ctrl+Tab</b> next). When Claude builds via MCP you see it live: the lines it writes light up and the model grows. Claude can also work on a scene in the background without switching your tab. A yellow status bar is a <b>warning</b> – click it to jump to the line.</p>
 

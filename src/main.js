@@ -8,6 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1224,6 +1225,99 @@ function syncInstances() {
   }
 }
 
+// --- Sculta addon: exact, hard parts from a separate engine -------------------
+// A  sculta … end  block holds Sculta-Pipe code. The app's main process runs the
+// Sculta addon on it and sends back a GLB; the parts are cached by their code.
+// While a part is still being made, the build waits (the old model stays on screen).
+
+class ScultaPending extends Error {}
+const scultaCache = new Map(); // code -> { pending } | { parts, info } | { error }
+const gltfLoader = new GLTFLoader();
+let scultaRebuildTimer = 0;
+
+function scultaLoad(code) {
+  const have = scultaCache.get(code);
+  if (have) return have;
+  const pending = (async () => {
+    if (!desktop || !desktop.scultaEval) return { error: 'Sculta parts only work in the ClayStudio app, with the Sculta addon.' };
+    const r = await desktop.scultaEval(code);
+    if (!r.ok) return { error: r.error, missing: !!r.missing };
+    const bytes = r.glb;
+    const gltf = await gltfLoader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+    gltf.scene.updateMatrixWorld(true);
+    const parts = [];
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      let name = o.name || '';
+      for (let a = o.parent; !name && a; a = a.parent) name = a.name || '';
+      parts.push({
+        geometry: g,
+        name: name || 'part',
+        color: '#' + (m && m.color ? m.color.getHexString() : 'b8b8b8'),
+        kind: m && m.metalness > 0.5 ? 'metal' : 'normal',
+        opacity: m && m.transparent ? m.opacity : 1,
+      });
+    });
+    return { parts, info: r.parts || {} };
+  })().catch((err) => ({ error: String((err && err.message) || err) }));
+  const entry = { pending };
+  scultaCache.set(code, entry);
+  pending.then((res) => {
+    if (scultaCache.get(code) === entry) scultaCache.set(code, res);
+    if (scultaCache.size > 300) {
+      for (const [k, v] of scultaCache) { if (scultaCache.size <= 250) break; if (!v.pending && k !== code) scultaCache.delete(k); }
+    }
+    clearTimeout(scultaRebuildTimer);
+    scultaRebuildTimer = setTimeout(() => {
+      const again = scultaWaiting;
+      scultaWaiting = null;
+      if (again) rebuild(again.preview);
+    }, 0);
+  });
+  return entry;
+}
+let scultaWaiting = null; // { preview } of the build that waits for Sculta
+
+// All sculta blocks in a node tree are made (for builds that can't wait, e.g. other tabs)
+function scultaCodes(nodes, out = new Set()) {
+  for (const n of nodes || []) {
+    if (n.type === 'sculta') out.add(n.code);
+    if (n.children) scultaCodes(n.children, out);
+  }
+  return out;
+}
+async function scultaPrepare(nodes) {
+  await Promise.all([...scultaCodes(nodes)].map((c) => scultaLoad(c).pending).filter(Boolean));
+}
+
+function buildSculta(n) {
+  const e = scultaLoad(n.code);
+  if (e.pending) throw new ScultaPending();
+  if (e.error) {
+    // "line 2: …" from Sculta counts inside the block: point at that line in the editor
+    const m = /^line (\d+):\s*/.exec(e.error);
+    throw new Clay.ClayError('Sculta: ' + (m ? e.error.slice(m[0].length) : e.error), m ? n.line + Number(m[1]) : n.line);
+  }
+  const obj = new THREE.Group();
+  obj.name = n.label || 'sculta';
+  for (const p of e.parts) {
+    const own = n.color == null;
+    const mat = makeMaterial(own ? p.color : n.color, own && n.material === 'normal' ? p.kind : n.material,
+      Math.min(p.opacity, n.opacity), false, n.texture || null);
+    const mesh = setupMesh(new THREE.Mesh(p.geometry, mat), n.material !== 'glow');
+    mesh.userData.cached = true;
+    mesh.name = p.name;
+    obj.add(mesh);
+  }
+  return obj;
+}
+
 // --- Putting it together -----------------------------------------------------
 
 // Every object gets a "path" (e.g. "2/0/3") so it can be found again
@@ -1251,6 +1345,8 @@ function buildNode(n, path) {
       axes.forEach((ax, bit) => { if (mask & (1 << bit)) s[ax] = -1; });
       obj.add(mirroredCopy(inner, ...s));
     }
+  } else if (n.type === 'sculta') {
+    obj = buildSculta(n);
   } else if (n.type === 'smooth') {
     obj = buildSmooth(n);
   } else if (n.type === 'deform') {
@@ -1261,6 +1357,7 @@ function buildNode(n, path) {
     try {
       obj = buildCsg(n);
     } catch (e) {
+      if (e instanceof ScultaPending || e instanceof Clay.ClayError) throw e;
       throw new Clay.ClayError(`"${n.op}" didn't work: ${e.message}`, n.line);
     }
   } else {
@@ -1500,6 +1597,15 @@ function rebuild(preview = null) {
     disposeTree(newRoot);
     for (const [k, g] of geoCacheNext) if (!geoCache.has(k)) g.dispose();
     geoCacheNext = geoCache;
+    if (e instanceof ScultaPending) {
+      // Sculta is still making a part: build again when it is ready
+      scultaWaiting = { preview };
+      if (preview == null) {
+        statusEl.className = 'ok';
+        statusEl.textContent = '⚙ Sculta is making the parts …';
+      }
+      return false;
+    }
     if (preview == null) { showError(e.line ? e : { message: 'Error while building: ' + e.message }); finishBuild(performance.now() - t0); }
     return false;
   }
@@ -1857,6 +1963,7 @@ function nodeLabel(n) {
 }
 
 function baseLabel(n) {
+  if (n.type === 'sculta') return ['⚙', 'Sculta'];
   if (n.type === 'smooth') return n.op === 'bevel' ? ['◰', 'Bevel'] : n.op === 'shell' ? ['◌', 'Shell'] : n.sculpt ? ['✋', 'Sculpt'] : ['◍', 'Smooth'];
   if (n.type === 'subdivide') return ['◎', 'Subdivide ' + n.levels];
   if (n.type === 'deform') return ['⌒', 'Deform'];
@@ -3652,6 +3759,7 @@ async function screenshots(p) {
 async function thumbnailOf(src, size = 320) {
   let result;
   try { result = Clay.run(src, { library: userLibrary }); } catch { return null; }
+  await scultaPrepare(result.nodes);
   const temp = new THREE.Group();
   try { result.nodes.forEach((n) => temp.add(buildNode(n, null))); } catch { disposeTree(temp); return null; }
   const saved = [...modelRoot.children];
@@ -3972,6 +4080,7 @@ async function backgroundShots(sc, p) {
   if (p.focus || p.hide || p.center) throw new Error(`Zooming and hiding parts only work in the open scene. Call open_scene "${sc.title}" first.`);
   let result;
   try { result = Clay.run(sc.code, { library: userLibrary }); } catch (e) { throw new Error(`Scene "${sc.title}" has an error${e.line ? ' in line ' + e.line : ''}: ${e.message}`); }
+  await scultaPrepare(result.nodes);
   const temp = new THREE.Group();
   result.nodes.forEach((n) => temp.add(buildNode(n, null)));
   const saved = [...modelRoot.children];
@@ -4268,6 +4377,63 @@ if (desktop && desktop.onTexturesProgress) {
   });
 }
 
+// --- Sculta addon (download in the versions window) ---
+const scDl = { status: 'idle', pct: 0, error: '', info: null };
+
+function scultaAreaHtml() {
+  const i = scDl.info;
+  const mb = i ? (i.bytes / 1048576).toFixed(1) : '4';
+  const head = `<b>⚙ Sculta addon</b> <span class="hint-small">exact, hard parts (holes, bevels, gears, threads) · ${mb} MB · by wrong-nebula, ${i ? escapeHtml(i.license) : 'GPL-3.0'}</span>`;
+  if (!desktop || !desktop.scultaDownload) return head + '<p class="hint-small">Download it in the ClayStudio app.</p>';
+  if (!i) return head;
+  if (scDl.status === 'downloading') {
+    return head + `<div class="upd-bar"><i style="width:${scDl.pct}%"></i></div><p class="hint-small">Downloading Sculta … ${scDl.pct}%</p>`;
+  }
+  const page = `<button class="btn small" data-open="${escapeHtml(i.home)}">Sculta on GitHub</button>`;
+  if (i.installed) {
+    return head + `<p class="ok">✓ Sculta ${escapeHtml(i.version)} installed – write parts as  <code>sculta "name" … end</code>  (cheat sheet: F1)</p>
+      <div class="row">${page} <button class="btn small" data-sculta-remove="1">Remove</button></div>`;
+  }
+  if (i.platform !== 'win32') return head + '<p class="hint-small">The addon is only set up for Windows.</p>';
+  return head + `<div class="row"><button class="btn update" data-sculta-download="1">⬇ Download Sculta (${mb} MB)</button> ${page}</div>
+    ${scDl.status === 'error' ? `<p class="warn">${escapeHtml(scDl.error)}</p>` : ''}
+    <p class="hint-small">Sculta is a separate open-source program (not part of ClayStudio). It comes straight from its official GitHub release and is checked after the download.</p>`;
+}
+
+function refreshScultaArea() {
+  const a = $('sculta-area');
+  if (a) a.innerHTML = scultaAreaHtml();
+}
+
+function scultaChanged() {
+  for (const [k, v] of scultaCache) if (v.error || v.missing) scultaCache.delete(k);
+  rebuildNow();
+}
+
+async function downloadSculta() {
+  Object.assign(scDl, { status: 'downloading', pct: 0, error: '' });
+  refreshScultaArea();
+  const r = await desktop.scultaDownload();
+  if (r.ok) {
+    Object.assign(scDl, { status: 'idle', pct: 100, info: r });
+    flash('Sculta addon installed');
+    scultaChanged();
+  } else Object.assign(scDl, { status: 'error', error: r.error });
+  refreshScultaArea();
+}
+
+if (desktop && desktop.onScultaProgress) {
+  desktop.onScultaProgress(({ received, total }) => {
+    const pct = total ? Math.min(99, Math.floor((received / total) * 100)) : 0;
+    if (pct === scDl.pct) return;
+    scDl.pct = pct;
+    const bar = document.querySelector('#sculta-area .upd-bar i');
+    const txt = document.querySelector('#sculta-area .upd-bar + p');
+    if (bar) bar.style.width = pct + '%';
+    if (txt) txt.textContent = `Downloading Sculta … ${pct}%`;
+  });
+}
+
 function texNamesHtml() {
   const groups = {};
   for (const [name, group, looks] of TEXTURE_PACK.textures) (groups[group] ||= []).push(`<code title="${escapeHtml(looks)}">${name}</code>`);
@@ -4279,6 +4445,7 @@ async function openVersions() {
   const body = $('versions-body');
   dlg.hidden = false;
   body.innerHTML = `<p>You have <b>ClayStudio ${escapeHtml(CLAY_VERSION)}</b>.</p><p class="hint-small">Looking for versions …</p>`;
+  if (desktop && desktop.scultaInfo) desktop.scultaInfo().then((i) => { scDl.info = i; refreshScultaArea(); }).catch(() => {});
   let list;
   try {
     list = await loadReleases();
@@ -4308,11 +4475,17 @@ async function openVersions() {
   }).join('');
   body.innerHTML = `<p>You have <b>ClayStudio ${escapeHtml(CLAY_VERSION)}</b>.</p>${head}
     <div class="update-box" id="tex-area">${texAreaHtml()}</div>
+    <div class="update-box" id="sculta-area">${scultaAreaHtml()}</div>
     <h3>All versions</h3>${rows || '<p class="hint-small">No versions published yet.</p>'}`;
 }
 
 $('versions-body').addEventListener('click', (e) => {
   if (e.target.closest('[data-tex-download]') && desktop) { downloadTextures(); return; }
+  if (e.target.closest('[data-sculta-download]') && desktop) { downloadSculta(); return; }
+  if (e.target.closest('[data-sculta-remove]') && desktop) {
+    desktop.scultaRemove().then((i) => { scDl.info = i; refreshScultaArea(); scultaChanged(); });
+    return;
+  }
   if (e.target.closest('[data-tex-list]')) { const a = $('tex-area'); if (a && !a.querySelector('.tex-names')) a.insertAdjacentHTML('beforeend', `<div class="tex-names">${texNamesHtml()}</div>`); return; }
   if (e.target.closest('[data-tex-remove]') && desktop) {
     desktop.texturesRemove().then(() => { photo.ready = false; photosChanged(); refreshTexArea(); });

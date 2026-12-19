@@ -25,6 +25,13 @@ contextBridge.exposeInMainWorld('claystudio', {
   texturesRemove: () => ipcRenderer.invoke('textures-remove'),
   onTexturesProgress: (cb) => ipcRenderer.on('textures-progress', (_e, p) => cb(p)),
 
+  // Sculta addon (separate engine for exact, hard parts)
+  scultaInfo: () => ipcRenderer.invoke('sculta-info'),
+  scultaDownload: () => ipcRenderer.invoke('sculta-download'),
+  scultaRemove: () => ipcRenderer.invoke('sculta-remove'),
+  scultaEval: (code) => ipcRenderer.invoke('sculta-eval', code),
+  onScultaProgress: (cb) => ipcRenderer.on('sculta-progress', (_e, p) => cb(p)),
+
   // AI assistant (the key stays in the main process)
   aiKeyInfo: () => ipcRenderer.invoke('ai-key-info'),
   aiSetKey: (key) => ipcRenderer.invoke('ai-set-key', key),
