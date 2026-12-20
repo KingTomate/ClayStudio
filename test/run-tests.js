@@ -564,6 +564,39 @@ check('membrane, displace and wide limbs', () => {
   assert(Clay.geom.sdfNode(l, [1.5, 0, 0]) > 0.2, 'ends are closed');
   assert(Clay.run('sweep from 0 0 0 to 1 0 0 radius 0.1').nodes[0].limb, 'sweep = limb');
 });
+check('mesh, onto, material values and light', () => {
+  const cube = 'mesh\n' + [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]].map((p) => '  vertex ' + p.join(' ')).join('\n') +
+    '\n  face 1 2 3 4\n  face 5 8 7 6\n  face 1 5 6 2\n  face 2 6 7 3\n  face 3 7 8 4\n  face 4 8 5 1\nend';
+  const [m] = Clay.run(cube).nodes;
+  assert(m.shape === 'mesh' && m.points.length === 8 && m.faces.length === 12 && m.closed, 'closed cube with 12 triangles');
+  // turned outwards: the signed volume is +1, also when all faces were written the wrong way round
+  const volume = (n) => n.faces.reduce((s, [a, b, c]) => { const [p, q, r] = [n.points[a], n.points[b], n.points[c]]; return s + (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6; }, 0);
+  assert(Math.abs(volume(m) - 1) < 1e-9, 'faces point outwards, volume ' + volume(m));
+  assert(Clay.geom.sdfNode(m, [0.5, 0.5, 0.5]) < 0 && Clay.geom.sdfNode(m, [2, 0.5, 0.5]) > 0.9, 'inside / outside');
+  const flipped = cube.replace(/face (\d+) (\d+) (\d+) (\d+)/g, 'face $4 $3 $2 $1');
+  assert(Math.abs(volume(Clay.run(flipped).nodes[0]) - 1) < 1e-9, 'inside-out mesh is turned around');
+  expectError('mesh\n  vertex 0 0 0\n  vertex 1 0 0\n  vertex 0 1 0\n  face 1 2 4\nend', 5, 'counted from 1');
+  expectError('face 1 2 3', 1, 'only works inside');
+  assert(Clay.run('netzform\n  eckpunkt 0 0 0\n  eckpunkt 1 0 0\n  eckpunkt 0 1 0\n  facette 1 2 3\nende').nodes[0].shape === 'mesh', 'German');
+  assert(firstShape('fläche 2 2').shape === 'plane', 'fläche is still a plane');
+
+  assert(firstShape('sphere 1 roughness 0.3 metalness 1').material === 'normal|m=1|r=0.3', firstShape('sphere 1 roughness 0.3 metalness 1').material);
+  assert(firstShape('box 1 1 1 material shiny gloss 1').material.startsWith('shiny|') , 'gloss on a ready material');
+  expectError('sphere 1 roughness 2', 1, '0');
+
+  const nodes = Clay.run('sphere 1 name "ball"\npipe radius 0.02 onto "ball" offset 0.01\n  point 1.2 0 0\n  point 0 1.3 0\n  point -1.1 0.2 0\nend').nodes;
+  const pipe = nodes.find((n) => n.shape === 'pipe');
+  assert(pipe.points.length > 20, 'the line follows the surface between the points');
+  for (const p of pipe.points) assert(Math.abs(Math.hypot(p[0], p[1], p[2]) - 1.01) < 0.003, 'on the surface: ' + Math.hypot(p[0], p[1], p[2]));
+  expectError('pipe radius 0.02 onto "nix"\n  point 0 0 0\n  point 1 0 0\nend', 1, 'nix');
+
+  const lights = Clay.run('light at 0 3 0 color orange power 3 reach 6 shadow\nmirror x\n  light at 1 1 0\nend').nodes;
+  const l = lights[0];
+  assert(l.type === 'light' && l.position[1] === 3 && l.power === 3 && l.reach === 6 && l.shadow, JSON.stringify(l));
+  expectError('repeat 17 as i\n  light at i 1 0\nend', 2, '16');
+  assert(Clay.run('use lamp at 0 0 0').nodes.length > 0, 'the part lamp still works');
+  assert(Clay.run('define light h\n  cube h\nend\nlight 2').nodes[0].children[0].shape === 'cube', 'an own "light" wins');
+});
 check('limb from point to point', () => {
   const n = firstShape('limb from 0 1 0 to 0 0.5 0.1 to 0 0 0.2 radius 0.12 0.06 color red');
   assert(n.shape === 'pipe' && n.points.length === 3 && n.points[0][3] === 0.12 && n.points[2][3] === 0.06, JSON.stringify(n.points));

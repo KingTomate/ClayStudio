@@ -12,18 +12,36 @@ function diagonal(arr) {
   return Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
 }
 
-// Same position (within q) → same id
+// Points closer than q → same id (true distance, so no split at grid borders)
 function weld(P, q) {
-  const ids = new Int32Array(P.length / 3);
-  const map = new Map();
-  for (let i = 0; i < ids.length; i++) {
-    const k = `${Math.round(P[3 * i] / q)},${Math.round(P[3 * i + 1] / q)},${Math.round(P[3 * i + 2] / q)}`;
-    let id = map.get(k);
-    if (id === undefined) { id = map.size; map.set(k, id); }
-    ids[i] = id;
+  const n = P.length / 3;
+  const ids = new Int32Array(n);
+  const cells = new Map();
+  const rep = [];
+  const q2 = q * q;
+  let next = 0;
+  for (let i = 0; i < n; i++) {
+    const x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+    const cx = Math.floor(x / q), cy = Math.floor(y / q), cz = Math.floor(z / q);
+    let found = -1;
+    for (let dx = -1; dx <= 1 && found < 0; dx++) for (let dy = -1; dy <= 1 && found < 0; dy++) for (let dz = -1; dz <= 1 && found < 0; dz++) {
+      const list = cells.get(`${cx + dx},${cy + dy},${cz + dz}`);
+      if (!list) continue;
+      for (const id of list) { const r = rep[id]; if ((r[0] - x) ** 2 + (r[1] - y) ** 2 + (r[2] - z) ** 2 <= q2) { found = id; break; } }
+    }
+    if (found < 0) {
+      found = next++;
+      rep.push([x, y, z]);
+      const k = `${cx},${cy},${cz}`;
+      if (!cells.has(k)) cells.set(k, []);
+      cells.get(k).push(found);
+    }
+    ids[i] = found;
   }
   return ids;
 }
+
+const weldStep = (diag) => Math.max(diag * 2e-6, Math.min(1e-4, diag * 2e-5));
 
 const edgeKey = (a, b) => (a < b ? a * 67108864 + b : b * 67108864 + a);
 
@@ -35,6 +53,8 @@ export function fixTJunctions(geo, maxPass = 8) {
     const P = g.attributes.position.array;
     const n = P.length / 3;
     const diag = diagonal(P);
+    // weld like the check does (0.1 mm, less for tiny parts): two rows of points a
+    // hundredth of a millimetre apart count as one
     const ids = weld(P, diag * 2e-6);
     const count = new Map();
     for (let t = 0; t < n; t += 3) {
@@ -63,7 +83,7 @@ export function fixTJunctions(geo, maxPass = 8) {
       }
     }
     if (!openEdges) break;
-    const tol2 = (diag * 1e-5) ** 2;
+    const tol2 = (diag * 3e-7) ** 2;
     const splits = new Map();
     for (let t = 0; t < n; t += 3) {
       for (let e = 0; e < 3; e++) {
@@ -137,6 +157,8 @@ export function fixTJunctions(geo, maxPass = 8) {
     g = ng;
     changed = true;
   }
+  const shortFixed = collapseShortEdges(g);
+  if (shortFixed) { g = shortFixed; changed = true; }
   const clean = removeDoubleFaces(g);
   if (clean) { g = clean; changed = true; }
   const filled = fillSmallHoles(g);
@@ -144,11 +166,59 @@ export function fixTJunctions(geo, maxPass = 8) {
   return changed ? g : geo;
 }
 
+// Edges shorter than a few tenths of a millimetre: both ends become one point, the
+// slivers in between disappear
+function collapseShortEdges(g) {
+  const P = g.attributes.position.array;
+  const n = P.length / 3;
+  const diag = diagonal(P);
+  const eps2 = Math.max(3e-4, diag * 2e-5) ** 2;
+  const ids = weld(P, diag * 2e-6);
+  let top = 0;
+  for (const x of ids) if (x > top) top = x;
+  const parent = new Int32Array(top + 1).map((_, i) => i);
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  let joined = 0;
+  for (let t = 0; t < n; t += 3) for (let e = 0; e < 3; e++) {
+    const i = t + e, j = t + ((e + 1) % 3);
+    const d2 = (P[3 * i] - P[3 * j]) ** 2 + (P[3 * i + 1] - P[3 * j + 1]) ** 2 + (P[3 * i + 2] - P[3 * j + 2]) ** 2;
+    if (d2 > 0 && d2 < eps2) { const a = find(ids[i]), b = find(ids[j]); if (a !== b) { parent[a] = b; joined++; } }
+  }
+  if (!joined) return null;
+  const first = new Map();
+  for (let i = 0; i < n; i++) { const r = find(ids[i]); if (!first.has(r)) first.set(r, i); }
+  const names = Object.keys(g.attributes);
+  const out = names.map(() => []);
+  const groups = g.groups.length ? g.groups : [{ start: 0, count: n, materialIndex: 0 }];
+  const newGroups = [];
+  let written = 0;
+  for (const gr of groups) {
+    const start = written;
+    for (let t = gr.start; t < Math.min(n, gr.start + gr.count); t += 3) {
+      const r = [t, t + 1, t + 2].map((i) => find(ids[i]));
+      if (r[0] === r[1] || r[1] === r[2] || r[0] === r[2]) continue;
+      for (let v = 0; v < 3; v++) {
+        const i = t + v, src = first.get(r[v]);
+        names.forEach((nm, k) => {
+          const at = g.attributes[nm], s = at.itemSize, from = nm === 'position' ? src : i;
+          for (let c = 0; c < s; c++) out[k].push(at.array[from * s + c]);
+        });
+      }
+      written += 3;
+    }
+    newGroups.push({ start, count: written - start, materialIndex: gr.materialIndex });
+  }
+  const ng = new THREE.BufferGeometry();
+  names.forEach((nm, k) => ng.setAttribute(nm, new THREE.Float32BufferAttribute(out[k], g.attributes[nm].itemSize)));
+  if (g.groups.length) newGroups.forEach((gr) => ng.addGroup(gr.start, gr.count, gr.materialIndex));
+  return ng;
+}
+
 // The same triangle twice (same corners): keep one; facing each other (an inner wall): drop both
 function removeDoubleFaces(g) {
   const P = g.attributes.position.array;
   const n = P.length / 3;
-  const ids = weld(P, Math.max(1e-4, diagonal(P) * 2e-6));
+  const ids = weld(P, weldStep(diagonal(P)));
   const seen = new Map();
   const drop = new Uint8Array(n / 3);
   for (let t = 0; t < n; t += 3) {
@@ -189,7 +259,7 @@ function fillSmallHoles(g, maxLoop = 12) {
   const P = g.attributes.position.array;
   const n = P.length / 3;
   // the same welding as the check (0.1 mm), so only holes that really stay open are filled
-  const ids = weld(P, Math.max(1e-4, diagonal(P) * 2e-6));
+  const ids = weld(P, weldStep(diagonal(P)));
   const cnt = new Map();
   for (let t = 0; t < n; t += 3) for (let e = 0; e < 3; e++) {
     const a = ids[t + e], b = ids[t + ((e + 1) % 3)];
@@ -221,6 +291,10 @@ function fillSmallHoles(g, maxLoop = 12) {
     }
     loop.forEach((x) => used.add(x));
     if (!ok || loop.length < 3 || loop.some((x) => bad.has(x))) continue;
+    // the fan's inner edges must not exist yet, or they would get a third face
+    let clash = false;
+    for (let k = 2; k + 1 < loop.length; k++) if (cnt.has(edgeKey(loop[0], loop[k]))) clash = true;
+    if (clash) continue;
     for (let k = 1; k + 1 < loop.length; k++) tris.push({ vs: [loop[0], loop[k], loop[k + 1]], gr: groupOf.get(loop[0]) });
   }
   if (!tris.length) return null;
@@ -312,7 +386,8 @@ export function splitNonManifold(geo) {
   for (const [id, d] of moves) for (let c = 0; c < 3; c++) NP[3 * id + c] += d[c] * 0.12;
   ng.setIndex(outIdx);
   geo.groups.forEach((gr) => ng.addGroup(gr.start, gr.count, gr.materialIndex));
-  return ng;
+  // Where two sheets crossed, parting them can leave a tiny hole: close it
+  return fillSmallHoles(ng.toNonIndexed()) || ng;
 }
 
 // Open and broken edges of one geometry (positions welded)

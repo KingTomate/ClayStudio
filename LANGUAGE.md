@@ -765,7 +765,9 @@ For things that are not ready-made, this way works for almost anything – anima
 5. **Details outside the smooth block**: eyes (`material shiny`), nose, claws, teeth, ears, hair strands (many thin limbs), spines.
 6. **`mirror x`** for everything that comes in pairs; **`repeat`** with `random` for hair, spines, scales.
 7. **Thin curved skins** (wings, sails, fins, leaves, ears): `membrane` with points around the outline, `sag` for the bulge, a 4th value per point for edges that curve in.
-8. **Hard objects** (cars, boats, buildings): `box … round`, `cylinder`, `extrude` for flat outlines (wings, sails, fins), `subtract` for holes and cut-off shapes, ready-made `wheel`, `window`, `door`.
+8. **Hard objects** (cars, boats, buildings): `box … round`, `cylinder`, `extrude` for flat outlines (wings, sails, fins), `subtract` for holes and cut-off shapes, ready-made `wheel`, `window`, `door`. Faceted things (gems, crystals, low-poly): `mesh` with `vertex` and `face`.
+9. **Surface and light**: `roughness`/`metalness`/`gloss` for real materials, `pipe … onto "part"` for veins, seams and cables lying on the body, a `light` or two for mood.
+10. **Check it**: `check_model` (MCP) says whether every part is closed and can be 3D-printed.
 
 The ready-made parts are written exactly like this – their code in **⚙ Parts** is a good model to copy.
 
@@ -832,6 +834,77 @@ end
 
 - The height is in meters: about a tenth of the size looks natural (`displace 0.01 0.1`).
 - The bumps can't be smaller than the grid of the smooth block: raise `detail` (up to 200) for small scales, or combine with `texture` for the finest pattern.
+
+### `mesh` – your own points and faces (crystals, gems, low-poly, scanned shapes)
+
+When no shape fits, list the corners and the faces yourself:
+
+```clay
+mesh color #7fd3ff material glass
+  vertex 0 1.2 0       // 1
+  vertex 0.5 0.4 0     // 2
+  vertex 0 0.4 0.5     // 3
+  vertex -0.5 0.4 0    // 4
+  vertex 0 0.4 -0.5    // 5
+  vertex 0 0 0         // 6
+  face 1 2 5
+  face 1 3 2
+  face 1 4 3
+  face 1 5 4
+  face 6 5 2
+  face 6 2 3
+  face 6 3 4
+  face 6 4 5
+end
+```
+
+- `vertex x y z` (or `point`) adds a corner. The corners are counted from **1** in the order they are written.
+- `face a b c …` joins 3 or more corners to a flat face (4 corners = a quad, more = a polygon).
+- The faces are turned outwards by themselves when the mesh is closed, and `check_model` tells you if it is.
+- Edges are sharp (facets, like a gem). `mesh soft` makes it smooth.
+- Up to 200,000 triangles. Use `repeat` and `let` to compute the points.
+
+### `onto` – lines that lie exactly on a surface
+
+`pipe` and `limb` with `onto "name"` put every point onto the surface of a named part – for veins, seams, cables over a body, cracks, straps, stripes on a ball:
+
+```clay
+sphere 1 at 0 1 0 name "ball" color #cc4433
+pipe radius 0.02 onto "ball" offset 0.01 color gold
+  repeat 13 as i
+    point cos(i * 30) 1 + sin(i * 30) * 0.3 sin(i * 30)
+  end
+end
+```
+
+- Write the points roughly near the part; each point is pulled to the closest spot on its surface. Between the points the line follows the surface too.
+- `offset` lifts the line off the surface (half the thickness keeps it from sinking in).
+
+### `roughness`, `metalness`, `gloss` – exact material values
+
+Besides the ready materials (`shiny`, `metal`, `glass` …) each shape (and `group`) takes exact values between 0 and 1:
+
+```clay
+sphere 0.3 color #b87333 metalness 1 roughness 0.25      // polished copper
+box 1 0.1 1 color #222 roughness 0.9                      // matt rubber
+cylinder 0.2 0.5 color red gloss 1                        // car paint with a clear coat
+```
+
+- `roughness` – 0 = mirror-smooth, 1 = matt.
+- `metalness` – 0 = plastic, wood, skin; 1 = metal.
+- `gloss` – a shiny clear layer on top (car paint, varnish, wet skin, candy).
+
+### `light` – lamps in the scene
+
+```clay
+light at 0 2.5 0 color #ffd9a0 power 3 reach 6 shadow
+light at -2 1 2 color #6688ff power 1.5
+```
+
+- A point light at `at`, with `color` and `power` (1 = soft, 5 = bright).
+- `reach` – how far the light goes (meters; without it, it goes on forever but gets weaker).
+- `shadow` – the light casts shadows (costs speed: use it on one or two lights).
+- At most 16 lights per model. `light` inside `mirror` makes a second lamp.
 
 ### `scatter` – many copies on a surface
 
@@ -979,6 +1052,9 @@ Clay also understands German. Both can be mixed freely.
 | `on offset aim align ground limb` | `auf abstand ziel ausrichtung boden glied` |
 | `scatter along bevel shell subdivide` | `verteile entlang fase hohl unterteile` |
 | `membrane displace wide` | `membran (haut, flughaut) relief breit` |
+| `mesh vertex face` | `netzform eckpunkt facette` |
+| `onto light power reach shadow` | `drauf licht helligkeit reichweite schatten` |
+| `roughness metalness gloss` | `rauheit metallisch glanz` |
 | `param use` | `regler nimm` |
 | `and or not` | `und oder nicht` |
 

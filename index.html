@@ -338,6 +338,10 @@ cone height 0.2 on head at 0 2.2 0 aim out  // pointing outwards</pre>
         <tr><td>limb … radius 0.3 wide 1.4</td><td>Oval limb: 1.4 times as wide as high (flat tails, bellies)</td></tr>
         <tr><td>membrane sag 0.05 … point x y z … end</td><td>Curved skin between points: wings, sails, fins, leaves (4th value: edge curves in)</td></tr>
         <tr><td>smooth 0.05 displace 0.01 0.1 scales</td><td>Real bumps in the surface: noise, scales, wrinkles, bark</td></tr>
+        <tr><td>mesh … vertex x y z … face 1 2 3 … end</td><td>Your own corners and faces (counted from 1): gems, crystals, low-poly</td></tr>
+        <tr><td>pipe radius 0.02 onto "body" offset 0.01</td><td>The line lies exactly on the surface of a named part: veins, seams, cables</td></tr>
+        <tr><td>sphere 1 metalness 1 roughness 0.3 gloss 1</td><td>Exact material values from 0 to 1 (metal, matt, clear coat)</td></tr>
+        <tr><td>light at 0 3 0 color orange power 3 reach 6 shadow</td><td>A lamp in the scene (at most 16)</td></tr>
         <tr><td>dragon · horse · dog · cat · bird · fish · person · car · airplane · boat · flower · cactus …</td><td>Whole realistic things in one line, e.g. <code>dragon skin red wings 80 at 3 0 0</code> (⚙ Parts lists all values)</td></tr>
         <tr><td>ellipsoid 0.3 0.4 0.6</td><td>A stretched sphere with three radii – body parts, heads, eggs</td></tr>
         <tr><td>bevel 0.05 · shell 0.1 · subdivide 2</td><td>Blocks: round edges · make hollow · smooth like Blender</td></tr>

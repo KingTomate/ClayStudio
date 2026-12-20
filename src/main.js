@@ -19,7 +19,7 @@ import fontData from './fonts/droid_sans_bold.typeface.json';
 import { DOCS, FUNC_DOCS } from './docs.js';
 import { patternImages } from './textures.js';
 import { TEXTURE_PACK } from './texture-pack.js';
-import { fixTJunctions, splitNonManifold } from './repair.js';
+import { fixTJunctions, splitNonManifold, edgeReport } from './repair.js';
 
 const Clay = window.Clay;
 const CLAY_EXAMPLES = window.CLAY_EXAMPLES;
@@ -3335,27 +3335,10 @@ function checkModel() {
   const v = new THREE.Vector3();
   modelRoot.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.geometry.attributes.position) return;
-    const pos = o.geometry.attributes.position, index = o.geometry.index;
-    const ids = new Int32Array(pos.count), keyOf = new Map();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-      box.expandByPoint(v);
-      const k = `${Math.round(v.x * 1e4)},${Math.round(v.y * 1e4)},${Math.round(v.z * 1e4)}`;
-      let id = keyOf.get(k);
-      if (id == null) { id = keyOf.size; keyOf.set(k, id); }
-      ids[i] = id;
-    }
-    const count = index ? index.count : pos.count;
-    const edges = new Map();
-    let tris = 0, flat = 0;
-    for (let t = 0; t + 2 < count; t += 3) {
-      const a = ids[index ? index.getX(t) : t], b = ids[index ? index.getX(t + 1) : t + 1], c = ids[index ? index.getX(t + 2) : t + 2];
-      if (a === b || b === c || a === c) { flat++; continue; }
-      tris++;
-      for (const [x, y] of [[a, b], [b, c], [c, a]]) { const k = x < y ? x * 4194304 + y : y * 4194304 + x; edges.set(k, (edges.get(k) || 0) + 1); }
-    }
-    let open = 0, many = 0;
-    for (const n of edges.values()) { if (n === 1) open++; else if (n > 2) many++; }
+    // the same welding as the repair (points closer than 0.1 mm are one point)
+    const r = edgeReport(o.geometry, o.matrixWorld);
+    for (let i = 0; i < r.P.length; i += 3) box.expandByPoint(v.set(r.P[i], r.P[i + 1], r.P[i + 2]));
+    const tris = r.tris, open = r.open, many = r.many;
     triangles += tris;
     let a = o;
     while (a && a.userData.node == null && a.parent) a = a.parent;

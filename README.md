@@ -57,6 +57,7 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - Realistic things in one line: `dragon`, `horse`, `dog`, `cat`, `bird`, `fish`, `snake`, `spider`, `person`, `car`, `airplane`, `boat`, `flower`, `cactus` (`dragon skin red wings 80 at 3 0 0`), `animal` for any other four-legged animal
 - `ellipsoid 0.3 0.4 0.6` and a recipe in the language reference for building anything realistic (also for AI agents)
 - `membrane` for curved skins between points (wings, sails, fins, leaves), `displace` for real scales, bumps and wrinkles in the surface, `wide` for oval limbs
+- `mesh` with your own `vertex` and `face` lines (gems, crystals, low-poly), `onto` to lay pipes exactly on a surface, `roughness` / `metalness` / `gloss` on every shape, `light` for lamps with shadows, and the MCP tool `check_model` that tells whether a model can be 3D-printed (cut and smooth parts are repaired to be watertight)
 - `limb from … to … radius 0.12 0.06` – rounded limbs that get thinner, for legs, necks, tails and horns
 - Short forms: `cube 2`, `box 2 1 3`, `sphere 0.5`, `cylinder 0.3 2`; `ground` puts a shape on the floor
 - Values by name for your own commands (`tower h 3 c red`), ready-made parts work without `use`
