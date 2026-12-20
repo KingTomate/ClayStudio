@@ -352,6 +352,19 @@ const TOOLS = [
     },
   },
   {
+    name: 'check_model',
+    description: 'Checks the built model like a 3D printer would: triangles, size, and for every part whether its surface is closed (no holes, no open or broken edges). Lists open parts with their code line. Use it before export_model, especially for 3D printing.',
+    inputSchema: { type: 'object', properties: { scene: SCENE_PROP } },
+    run: async (a) => {
+      const r = await call('check', { scene: a.scene });
+      const lines = [`${r.parts} parts, ${r.triangles} triangles, size ${r.size.join(' × ')}.`,
+        r.printable ? 'All parts are closed: ready for 3D printing.' : `${r.closedParts} of ${r.parts} parts are closed. Open parts (fix these for 3D printing):`];
+      for (const p of r.openParts) lines.push(`- line ${p.line ?? '?'}: ${p.kind}${p.name ? ` "${p.name}"` : ''} – ${p.openEdges} open edges${p.badEdges ? `, ${p.badEdges} edges shared by more than 2 faces` : ''}`);
+      if (r.moreOpenParts) lines.push(`… and ${r.moreOpenParts} more.`);
+      return text(lines.join('\n'));
+    },
+  },
+  {
     name: 'list_scenes',
     description: 'Lists the scenes (tabs) open in ClayStudio. Each scene is its own model with its own code. Tools that take "scene" work in that tab.',
     inputSchema: { type: 'object', properties: {} },

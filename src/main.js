@@ -19,6 +19,7 @@ import fontData from './fonts/droid_sans_bold.typeface.json';
 import { DOCS, FUNC_DOCS } from './docs.js';
 import { patternImages } from './textures.js';
 import { TEXTURE_PACK } from './texture-pack.js';
+import { fixTJunctions, splitNonManifold } from './repair.js';
 
 const Clay = window.Clay;
 const CLAY_EXAMPLES = window.CLAY_EXAMPLES;
@@ -210,6 +211,15 @@ function makeGeometry(n) {
     }
     case 'pipe': return pipeGeometry(n);
     case 'loft': return loftGeometry(n);
+    case 'mesh': {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(n.points.flat(), 3));
+      g.setIndex(n.faces.flat());
+      // flat faces (crystals, facets) unless "soft"
+      const out = n.dims.soft ? g : g.toNonIndexed();
+      out.computeVertexNormals();
+      return out;
+    }
     case 'membrane': {
       const m = Clay.geom.membraneMesh(n);
       const g = new THREE.BufferGeometry();
@@ -425,9 +435,12 @@ function addTexture(m, t) {
   m.customProgramCacheKey = () => 'clay-texture';
 }
 
-function makeMaterial(color, kind, opacity, doubleSide, texture = null) {
-  const key = [color, kind, opacity, doubleSide, texture ? JSON.stringify(texture) : ''].join('|');
+function makeMaterial(color, kindFull, opacity, doubleSide, texture = null) {
+  const key = [color, kindFull, opacity, doubleSide, texture ? JSON.stringify(texture) : ''].join('|');
   if (materialCache.has(key)) return materialCache.get(key);
+  // "metal|m=1|r=0.4": own roughness (r), metalness (m) and gloss (g, a clear coat)
+  const [kind, ...finishParts] = String(kindFull || 'normal').split('|');
+  const finish = Object.fromEntries(finishParts.map((x) => [x[0], Number(x.slice(2))]));
   const c = new THREE.Color(color);
   let m;
   switch (kind) {
@@ -438,12 +451,20 @@ function makeMaterial(color, kind, opacity, doubleSide, texture = null) {
     case 'glow': m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.6, roughness: 0.5 }); break;
     default: m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.05 });
   }
+  if (finish.g != null && !m.isMeshPhysicalMaterial) {
+    const pm = new THREE.MeshPhysicalMaterial();
+    THREE.MeshStandardMaterial.prototype.copy.call(pm, m);
+    m = pm;
+  }
+  if (finish.r != null) m.roughness = finish.r;
+  if (finish.m != null) m.metalness = finish.m;
+  if (finish.g != null) { m.clearcoat = finish.g; m.clearcoatRoughness = 0.06 + (1 - finish.g) * 0.3; }
   if (opacity < 1) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
   if (doubleSide) m.side = THREE.DoubleSide;
   m.name = `${kind}-${c.getHexString()}`;
   if (texture) { addTexture(m, texture); m.name += '-' + (texture.name || texture.photo || 'picture'); }
   // Shapes that only differ in color can be drawn together (one color per copy)
-  else if (kind !== 'glow') m.userData.instKey = [kind, opacity, doubleSide].join('|');
+  else if (kind !== 'glow') m.userData.instKey = [kindFull, opacity, doubleSide].join('|');
   materialCache.set(key, m);
   return m;
 }
@@ -513,6 +534,14 @@ function mirroredCopy(inner, sx, sy, sz) {
     c.name = mesh.name;
     copy.add(c);
   }
+  // Lights are mirrored too
+  inner.updateMatrixWorld(true);
+  inner.traverse((o) => {
+    if (!o.isPointLight) return;
+    const L = o.clone();
+    L.position.setFromMatrixPosition(o.matrixWorld).multiply(new THREE.Vector3(sx, sy, sz));
+    copy.add(L);
+  });
   return copy;
 }
 
@@ -677,7 +706,10 @@ function buildCsg(n) {
     if (n.op === 'subtract' && brushes.length >= 4) result = subtractMany(brushes[0], brushes.slice(1));
     else for (let i = 1; i < brushes.length; i++) result = evaluator.evaluate(result, brushes[i], CSG_OPS[n.op]);
     const mats = Array.isArray(result.material) ? result.material : [result.material];
-    cached = { geometry: result.geometry, materials: mats };
+    // Close the cracks the cut leaves (T-junctions), so the result is watertight
+    let geometry = result.geometry;
+    try { geometry = fixTJunctions(geometry); } catch (e) { console.warn('repair failed', e); }
+    cached = { geometry, materials: mats };
   }
   csgCacheNext.set(key, cached);
   let material = cached.materials.length === 1 ? cached.materials[0] : cached.materials;
@@ -944,7 +976,8 @@ function smoothGeometry(n) {
   geo.setIndex(idx);
   // Rounded edges: normals from the mesh itself (the field would be slow here)
   if (n.blur) geo.computeVertexNormals();
-  return geo;
+  // Where two parts just touch, give each sheet its own vertices (clean for 3D printing)
+  return splitNonManifold(geo);
 }
 
 const smoothCache = { now: new Map(), next: new Map() };
@@ -973,10 +1006,11 @@ function firstTexture(n) {
   return null;
 }
 
-function makeVertexColorMaterial(kind, opacity, texture = null) {
-  const key = ['vc', kind, opacity, texture ? JSON.stringify(texture) : ''].join('|');
+function makeVertexColorMaterial(kindFull, opacity, texture = null) {
+  const key = ['vc', kindFull, opacity, texture ? JSON.stringify(texture) : ''].join('|');
   if (materialCache.has(key)) return materialCache.get(key);
-  const m = makeMaterial('#ffffff', kind, opacity, false).clone();
+  const kind = String(kindFull || 'normal').split('|')[0];
+  const m = makeMaterial('#ffffff', kindFull, opacity, false).clone();
   m.vertexColors = true;
   m.userData = { kind, opacity };
   if (texture) addTexture(m, texture);
@@ -1446,7 +1480,7 @@ function buildSculta(n) {
     const own = n.color == null;
     const mat = makeMaterial(own ? p.color : n.color, own && n.material === 'normal' ? p.kind : n.material,
       Math.min(p.opacity, n.opacity), false, n.texture || null);
-    const mesh = setupMesh(new THREE.Mesh(p.geometry, mat), n.material !== 'glow');
+    const mesh = setupMesh(new THREE.Mesh(p.geometry, mat), !String(n.material).startsWith('glow'));
     mesh.userData.cached = true;
     mesh.name = p.name;
     obj.add(mesh);
@@ -1481,6 +1515,18 @@ function buildNode(n, path) {
       axes.forEach((ax, bit) => { if (mask & (1 << bit)) s[ax] = -1; });
       obj.add(mirroredCopy(inner, ...s));
     }
+  } else if (n.type === 'light') {
+    obj = new THREE.Group();
+    obj.name = 'Light';
+    const L = new THREE.PointLight(new THREE.Color(n.color), n.power * 8, n.reach || 0, 2);
+    L.userData.clayLight = true;
+    if (n.shadow) {
+      L.castShadow = true;
+      L.shadow.mapSize.set(1024, 1024);
+      L.shadow.bias = -0.002;
+      L.shadow.radius = 4;
+    }
+    obj.add(L);
   } else if (n.type === 'sculta') {
     obj = buildSculta(n);
   } else if (n.type === 'smooth') {
@@ -1501,7 +1547,7 @@ function buildNode(n, path) {
     obj = new THREE.Mesh(sharedGeometry(n), makeMaterial(n.color, n.material, n.opacity, open, n.texture || null));
     obj.userData.cached = true;
     obj.name = n.shape;
-    setupMesh(obj, n.material !== 'glow' && n.opacity > 0.3);
+    setupMesh(obj, !String(n.material).startsWith('glow') && n.opacity > 0.3);
   }
   obj.position.fromArray(n.position);
   obj.rotation.set(n.rotation[0] * DEG, n.rotation[1] * DEG, n.rotation[2] * DEG);
@@ -3279,6 +3325,55 @@ async function exportBytes(kind) {
   }
 }
 
+// --- Checking the model: closed surfaces, holes, edges (like a 3D-print check) ---
+function checkModel() {
+  finishReveal();
+  modelRoot.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const parts = [];
+  let triangles = 0;
+  const v = new THREE.Vector3();
+  modelRoot.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.geometry.attributes.position) return;
+    const pos = o.geometry.attributes.position, index = o.geometry.index;
+    const ids = new Int32Array(pos.count), keyOf = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      box.expandByPoint(v);
+      const k = `${Math.round(v.x * 1e4)},${Math.round(v.y * 1e4)},${Math.round(v.z * 1e4)}`;
+      let id = keyOf.get(k);
+      if (id == null) { id = keyOf.size; keyOf.set(k, id); }
+      ids[i] = id;
+    }
+    const count = index ? index.count : pos.count;
+    const edges = new Map();
+    let tris = 0, flat = 0;
+    for (let t = 0; t + 2 < count; t += 3) {
+      const a = ids[index ? index.getX(t) : t], b = ids[index ? index.getX(t + 1) : t + 1], c = ids[index ? index.getX(t + 2) : t + 2];
+      if (a === b || b === c || a === c) { flat++; continue; }
+      tris++;
+      for (const [x, y] of [[a, b], [b, c], [c, a]]) { const k = x < y ? x * 4194304 + y : y * 4194304 + x; edges.set(k, (edges.get(k) || 0) + 1); }
+    }
+    let open = 0, many = 0;
+    for (const n of edges.values()) { if (n === 1) open++; else if (n > 2) many++; }
+    triangles += tris;
+    let a = o;
+    while (a && a.userData.node == null && a.parent) a = a.parent;
+    const node = a && a.userData.node;
+    parts.push({ line: o.userData.line ?? null, kind: node ? (node.shape || node.type) : o.name, name: node && node.label ? node.label : undefined,
+      triangles: tris, openEdges: open, badEdges: many, closed: open === 0 && many === 0 });
+  });
+  const size = box.isEmpty() ? [0, 0, 0] : box.getSize(new THREE.Vector3()).toArray().map((x) => Math.round(x * 1000) / 1000);
+  const openParts = parts.filter((p) => !p.closed).sort((x, y) => y.openEdges + y.badEdges - (x.openEdges + x.badEdges));
+  return {
+    parts: parts.length, triangles, size,
+    closedParts: parts.length - openParts.length,
+    printable: parts.length > 0 && openParts.length === 0,
+    openParts: openParts.slice(0, 20),
+    moreOpenParts: Math.max(0, openParts.length - 20),
+  };
+}
+
 async function exportModel(kind) {
   try {
     await saveBytes(await exportBytes(kind), kind, EXPORT_MIME[kind]);
@@ -4312,6 +4407,12 @@ async function mcpCall(method, p = {}) {
       claudeActivity(`checks the parts and sizes${where(sc)}`, '📐');
       if (sc === activeScene) await waitForBuild(buildWanted, 45000);
       return sceneInfo(p, sc);
+    }
+    case 'check': {
+      if (p.scene) { const sc = sceneFor(p); if (sc !== activeScene) activateScene(sc); }
+      claudeActivity('checks the model for holes', '🔍');
+      await waitForBuild(buildWanted, 45000);
+      return checkModel();
     }
     case 'scenes':
       return { scenes: sceneList() };

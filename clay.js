@@ -29,7 +29,7 @@
   // Lines that start with one of these open a "deform" block
   const DEFORM_WORDS = ['bend', 'twist', 'taper'];
   // Shapes from points (block with "point" lines)
-  const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3, membrane: 3 };
+  const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3, membrane: 3, mesh: 3 };
   // Combining shapes (boolean)
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
   const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'sculpt', 'deform', 'loft', 'section',
@@ -44,20 +44,23 @@
     tube: [1, 1], top: [1, 1], segments: [1, 1], round: [1, 1],
     color: [1, 3], material: [1, 1], opacity: [1, 1], texture: [1, 3],
     name: [1, 1], align: [1, 1], aim: [1, 3], on: [1, 1], offset: [1, 1],
-    profile: [2, 2], facing: [1, 3], sag: [1, 1], scallop: [1, 1], detail: [1, 1], caps: [0, 1], along: [3, 3], crease: [0, 1],
+    profile: [2, 2], facing: [1, 3], sag: [1, 1], scallop: [1, 1], soft: [0, 0], onto: [1, 1],
+    roughness: [1, 1], metalness: [1, 1], gloss: [1, 1], power: [1, 1], reach: [1, 1], shadow: [0, 0], detail: [1, 1], caps: [0, 1], along: [3, 3], crease: [0, 1],
     bend: [1, 1], twist: [1, 1], taper: [1, 1],
   };
   // Properties whose value is a word or text, not a number
-  const WORD_PROPS = ['name', 'align', 'on'];
+  const WORD_PROPS = ['name', 'align', 'on', 'onto'];
 
   const PLACE_PROPS = ['name', 'aim', 'on', 'offset', 'along'];
-  const COMMON_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'texture', 'size', ...PLACE_PROPS];
-  const GROUP_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'texture', ...PLACE_PROPS];
+  const FINISH_PROPS = ['roughness', 'metalness', 'gloss'];
+  const COMMON_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'texture', 'size', ...FINISH_PROPS, ...PLACE_PROPS];
+  const GROUP_PROPS = ['at', 'rotate', 'scale', 'color', 'material', 'opacity', 'texture', ...FINISH_PROPS, ...PLACE_PROPS];
   const SHAPE_PROPS = {
     text: ['depth', 'round', 'align', 'facing'],
     lathe: ['segments'],
     extrude: ['depth', 'round'],
-    pipe: ['radius', 'segments', 'profile', 'facing'],
+    pipe: ['radius', 'segments', 'profile', 'facing', 'onto'],
+    mesh: ['soft'],
     membrane: ['depth', 'sag', 'scallop'],
     loft: ['segments', 'caps', 'round'],
     cube: ['width', 'height', 'depth', 'round'],
@@ -87,6 +90,7 @@
     extrude: { depth: 0.5 },
     pipe: { radius: 0.1 },
     membrane: { depth: 0.02 },
+    mesh: {},
     loft: { segments: 48, caps: 1 },
   };
 
@@ -104,7 +108,9 @@
     setze: 'let', var: 'let', wiederhole: 'repeat', als: 'as', mal: 'times',
     gruppe: 'group', definiere: 'define', wenn: 'if', sonst: 'else', ende: 'end', zufallssaat: 'seed',
     rund: 'round', rundung: 'round', schrift: 'text',
-    drehform: 'lathe', vase: 'lathe', profil: 'extrude', rohr: 'pipe', schlauch: 'pipe', membran: 'membrane', haut: 'membrane', flughaut: 'membrane', sweep: 'limb', punkt: 'point',
+    drehform: 'lathe', vase: 'lathe', profil: 'extrude', rohr: 'pipe', schlauch: 'pipe', membran: 'membrane', flughaut: 'membrane', sweep: 'limb', vertex: 'point', 'fläche': 'face', flaeche: 'face', licht: 'light',
+    rough: 'roughness', rauheit: 'roughness', metallic: 'metalness', metallisch: 'metalness', shine: 'gloss', glanz: 'gloss', drauf: 'onto',
+    helligkeit: 'power', reichweite: 'reach', schatten: 'shadow', weich: 'soft', punkt: 'point',
     vereine: 'union', plus: 'union', abziehen: 'subtract', minus: 'subtract', schneide: 'intersect',
     schnitt: 'intersect', spiegle: 'mirror', spiegel: 'mirror', spiegeln: 'mirror',
     reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step', glied: 'limb', ellipsoid: 'ellipsoid', ellipsoide: 'ellipsoid',
@@ -972,6 +978,10 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
           continue;
         }
 
+        if (k === 'face' || k === 'light') {
+          body.push({ k, words: words.slice(1), line });
+          continue;
+        }
         if (k === 'point') {
           body.push({ k: 'point', words: words.slice(1), line });
           continue;
@@ -1422,6 +1432,11 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
         return best;
       }
       case 'membrane': return sdMembrane(n, p);
+      case 'mesh': {
+        let f = meshFieldCache.get(n);
+        if (!f) { f = meshField(n.points.flat(), n.faces.flat(), n.closed); meshFieldCache.set(n, f); }
+        return f(p);
+      }
       case 'loft': return loftField(n)(p);
     }
     return Math.hypot(x, y, z) - 0.5;
@@ -1700,6 +1715,7 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
   }
 
   const loftFieldCache = new WeakMap();
+  const meshFieldCache = new WeakMap();
   function loftField(n) {
     let f = loftFieldCache.get(n);
     if (!f) {
@@ -2842,6 +2858,16 @@ end` },
     if (props.material) s.material = props.material;
     if (props.opacity) s.opacity = Math.max(0, Math.min(1, props.opacity[0]));
     if (props.texture) s.texture = props.texture.name === 'none' ? null : props.texture;
+    // roughness / metalness / gloss ride along in the material:  "metal|r=0.4|m=1"
+    if (props.roughness || props.metalness || props.gloss) {
+      const [kind, ...rest] = String(s.material || 'normal').split('|');
+      const f = Object.fromEntries(rest.map((x) => [x[0], x.slice(2)]));
+      const c01 = (v, w) => { if (!(v >= 0 && v <= 1)) throw new ClayError(`"${w}" goes from 0 to 1 (it is ${v}).`); return Math.round(v * 1000) / 1000; };
+      if (props.roughness) f.r = c01(props.roughness[0], 'roughness');
+      if (props.metalness) f.m = c01(props.metalness[0], 'metalness');
+      if (props.gloss) f.g = c01(props.gloss[0], 'gloss');
+      s.material = [kind, ...Object.keys(f).sort().map((k) => k + '=' + f[k])].join('|');
+    }
     return s;
   }
 
@@ -3024,6 +3050,7 @@ end` },
     state.named = new Map();
     state.poses = new Map();
     state.mat = Mat.identity();
+    state.lights = 0;
     let steps = 0;
     let shapes = 0;
 
@@ -3050,7 +3077,7 @@ end` },
       return Object.assign({
         env: new Env(ctx.env), style: Object.assign({}, ctx.style), out: ctx.out, depth: ctx.depth,
         points: ctx.points, pointDim: ctx.pointDim, pointShape: ctx.pointShape, mat: ctx.mat, loft: ctx.loft,
-        strokes: ctx.strokes, strokeMat: ctx.strokeMat,
+        strokes: ctx.strokes, strokeMat: ctx.strokeMat, faces: ctx.faces,
       }, extra);
     }
 
@@ -3061,6 +3088,67 @@ end` },
     function place(node, props) {
       if (props.name) node.label = props.name;
       placeNode(node, props);
+    }
+
+    // mesh: check the faces, split them into triangles, make them all face outwards
+    function finishMesh(node, faces) {
+      const V = node.points.length;
+      if (!faces.length) throw new ClayError('"mesh" needs at least one "face" line, e.g.  face 1 2 3');
+      const tris = [];
+      for (const f of faces) {
+        const ids = f.ids.map((x) => {
+          if (!Number.isInteger(x) || x < 1 || x > V) throw new ClayError(`"face" uses vertex ${x}, but there ${V === 1 ? 'is' : 'are'} only ${V} vertex lines. Vertices are counted from 1.`, f.line);
+          return x - 1;
+        });
+        if (new Set(ids).size !== ids.length) throw new ClayError('A face can\'t use the same vertex twice.', f.line);
+        for (let i = 1; i < ids.length - 1; i++) tris.push([ids[0], ids[i], ids[i + 1]]);
+      }
+      // closed if every edge belongs to exactly two triangles
+      const edges = new Map();
+      for (const [a, b, c] of tris) for (const [x, y] of [[a, b], [b, c], [c, a]]) { const k = Math.min(x, y) + ',' + Math.max(x, y); edges.set(k, (edges.get(k) || 0) + 1); }
+      node.closed = [...edges.values()].every((v) => v === 2);
+      if (node.closed) {
+        let vol = 0;
+        const P = node.points;
+        for (const [a, b, c] of tris) vol += dot3(P[a], cross3(P[b], P[c]));
+        if (vol < 0) for (const tr of tris) tr.reverse();
+      }
+      node.faces = tris;
+      if (node.dims.soft == null) node.dims.soft = 0;
+      if (tris.length > 200000) throw new ClayError('A mesh can have at most 200000 triangles.');
+    }
+
+    // "offset" together with "onto" lifts a line off the surface
+    function takeLift(props) {
+      if (!props.onto) return 0;
+      const lift = props.offset ? props.offset[0] : 0;
+      delete props.offset;
+      return lift;
+    }
+
+    // pipe … onto "blade":  every point of the line lands exactly on the surface
+    function layOnto(ctx, node, name, lift) {
+      const entry = findNamed(name);
+      const F = frameOf(ctx, node), inv = Mat.invert(F);
+      const pts = node.points;
+      let total = 0;
+      const lens = [];
+      for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]); lens.push(l); total += l; }
+      const step = Math.max(total / 160, 1e-6);
+      const dense = [];
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.min(200, Math.ceil(lens[i - 1] / step)));
+        for (let k = 0; k < n; k++) { const t = k / n; dense.push(a.map((v, j) => v + ((b[j] ?? v) - v) * t)); }
+      }
+      dense.push(pts[pts.length - 1].slice());
+      let worst = 0;
+      node.points = dense.map((p) => {
+        const hit = projectOnto(entry, Mat.point(F, p.slice(0, 3)));
+        worst = Math.max(worst, hit.miss);
+        const w = [0, 1, 2].map((k) => hit.point[k] + hit.normal[k] * lift);
+        return [...Mat.point(inv, w).map((v) => Math.round(v * 1e6) / 1e6), ...p.slice(3)];
+      });
+      if (worst > 0.01) warn(`"onto ${name}": some points could not reach the surface exactly (${worst.toFixed(3)} away).`, node.line);
     }
 
     function countShape() {
@@ -3228,9 +3316,9 @@ end` },
         case 'pointshape': {
           const allowed = [...GROUP_PROPS, ...SHAPE_PROPS[s.shape]];
           const props = readProps(s.words, 0, ctx.env, allowed);
-          const c = child(ctx, { out: null, points: [], pointDim: POINT_SHAPES[s.shape], pointShape: s.shape });
+          const c = child(ctx, { out: null, points: [], pointDim: POINT_SHAPES[s.shape], pointShape: s.shape, faces: s.shape === 'mesh' ? [] : null });
           execBlock(s.body, c);
-          const need = s.shape === 'extrude' || s.shape === 'membrane' ? 3 : 2;
+          const need = s.shape === 'extrude' || s.shape === 'membrane' || s.shape === 'mesh' ? 3 : 2;
           if (c.points.length < need) {
             throw new ClayError(`"${s.shape}" needs at least ${need} points (point lines), but has ${c.points.length}.`);
           }
@@ -3240,6 +3328,7 @@ end` },
           countShape();
           const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
           node.points = c.points;
+          if (s.shape === 'mesh') finishMesh(node, c.faces);
           if (s.shape === 'membrane') {
             node.dims.sag = props.sag ? props.sag[0] : 0;
             node.dims.scallop = props.scallop ? props.scallop[0] : 0;
@@ -3255,7 +3344,9 @@ end` },
               node.dims.facing = props.facing;
             }
           }
+          const lift = takeLift(props);
           place(node, props);
+          if (props.onto) layOnto(ctx, node, props.onto, lift);
           push(ctx, node);
           return;
         }
@@ -3318,14 +3409,40 @@ end` },
           const rs = spread(radii, 'radius');
           const ws = wides && spread(wides, 'wide');
           if (ws && ws.some((v) => !(v > 0))) throw new ClayError('Every "wide" value must be greater than 0 (1 = round).');
-          const props = readProps(w, i, ctx.env, [...GROUP_PROPS, 'segments']);
+          const props = readProps(w, i, ctx.env, [...GROUP_PROPS, 'segments', 'onto']);
           countShape();
           const node = makeShape('pipe', props, styleOf(ctx.style, props), s.line);
           node.dims.radius = rs[0];
           node.points = pts.map((pt, k) => [pt[0], pt[1], pt[2], rs[k]]);
           node.limb = true;
           if (ws && ws.some((v) => v !== 1)) { node.wide = ws; node.dims.facing = [0, 1, 0]; }
+          const lift = takeLift(props);
           place(node, props);
+          if (props.onto) layOnto(ctx, node, props.onto, lift);
+          push(ctx, node);
+          return;
+        }
+        case 'face': {
+          if (!ctx.faces && ctx.env.has('@face')) return execStmt({ k: 'call', name: 'face', words: s.words, line: s.line }, ctx);
+          if (!ctx.faces) throw new ClayError('"face" only works inside  mesh … end , e.g.  face 1 2 3  (numbers of the vertex lines, counted from 1).');
+          const vals = [];
+          for (const x of s.words) { const v = evalExpr(x, ctx.env); if (Array.isArray(v)) vals.push(...v.flat().map(num)); else vals.push(num(v)); }
+          if (vals.length < 3) throw new ClayError(`A face needs at least 3 corners (vertex numbers), e.g.  face 1 2 3 , not ${vals.length}.`);
+          ctx.faces.push({ ids: vals, line: s.line });
+          return;
+        }
+        case 'light': {
+          // light at 0 3 0 color orange power 2 reach 8 shadow
+          if (ctx.env.has('@light')) return execStmt({ k: 'call', name: 'light', words: s.words, line: s.line }, ctx);
+          const props = readProps(s.words, 0, ctx.env, ['at', 'color', 'power', 'reach', 'shadow', 'name']);
+          if (++state.lights > 16) throw new ClayError('A model can have at most 16 lights.');
+          const power = props.power ? props.power[0] : 1;
+          if (!(power > 0)) throw new ClayError('"power" (how bright) must be greater than 0, e.g.  power 2');
+          const reach = props.reach ? props.reach[0] : 0;
+          if (reach < 0) throw new ClayError('"reach" (how far the light shines, in meters) can\'t be less than 0. 0 = no limit.');
+          const node = { type: 'light', name: 'Light', children: [], line: s.line, position: props.at || [0, 3, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+            color: props.color ? styleOf(ctx.style, props).color : '#ffffff', power, reach, shadow: !!props.shadow };
+          if (props.name) node.label = props.name;
           push(ctx, node);
           return;
         }
