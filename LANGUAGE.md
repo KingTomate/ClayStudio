@@ -761,10 +761,11 @@ For things that are not ready-made, this way works for almost anything – anima
 1. **Use real sizes in meters** and let the thing face +z, standing on y = 0. Look up the real proportions first (a horse is 1.6 m high and 2.4 m long, its head 0.6 m).
 2. **Big masses with `ellipsoid`** – one for each body part: ribcage, chest, hips, belly, skull. `ellipsoid 0.15 0.16 0.24 at 0 0.45 0.1` (radius in x, y and z).
 3. **Everything long with `limb`** – legs, arms, necks, tails, horns, fingers, stems, branches: from joint to joint, getting thinner. Real joints bend (a dog's hind leg goes back at the hock).
-4. **Put it all in one `smooth` block** with a small value (`smooth 0.04`): the parts grow together like a real body. Add `texture noise` (fur, skin), `texture scales` (reptiles, fish) or `texture bark`.
+4. **Put it all in one `smooth` block** with a small value (`smooth 0.04`): the parts grow together like a real body. Add `texture noise` (fur, skin), `texture scales` (reptiles, fish) or `texture bark` – and `displace … scales` / `wrinkles` / `noise` for real bumps in the surface. Use `wide` for limbs that are flat or oval (tails, bellies).
 5. **Details outside the smooth block**: eyes (`material shiny`), nose, claws, teeth, ears, hair strands (many thin limbs), spines.
 6. **`mirror x`** for everything that comes in pairs; **`repeat`** with `random` for hair, spines, scales.
-7. **Hard objects** (cars, boats, buildings): `box … round`, `cylinder`, `extrude` for flat outlines (wings, sails, fins), `subtract` for holes and cut-off shapes, ready-made `wheel`, `window`, `door`.
+7. **Thin curved skins** (wings, sails, fins, leaves, ears): `membrane` with points around the outline, `sag` for the bulge, a 4th value per point for edges that curve in.
+8. **Hard objects** (cars, boats, buildings): `box … round`, `cylinder`, `extrude` for flat outlines (wings, sails, fins), `subtract` for holes and cut-off shapes, ready-made `wheel`, `window`, `door`.
 
 The ready-made parts are written exactly like this – their code in **⚙ Parts** is a good model to copy.
 
@@ -779,6 +780,58 @@ limb from 0 1 0 to 0 0.5 0.1 to 0 0 0.2 radius 0.12 0.08 0.05   // or one radius
 ```
 
 It is much easier than working out where a `capsule` must stand and how it is turned: just say where the limb starts and ends.
+
+**Oval limbs with `wide`:** real bodies are rarely round. `wide` says how many times wider (sideways) than high the limb is – one value, start and end, or one per point. A flat dragon tail, a snake belly, a car roof pillar, a leaf stem:
+
+```clay
+limb from 0 1.1 -1 to 0.4 0.6 -2.4 to 1 0.3 -3.5 radius 0.35 0.03 wide 1.3 1.5   // flat tail
+limb from 0 0 0 to 0 0 1 radius 0.1 wide 0.7                                        // taller than wide
+```
+
+`sweep` is the same as `limb` (other 3D programs call it that).
+
+### `membrane` – curved skin between points (wings, sails, fins, leaves)
+
+`membrane` stretches a thin skin over an outline of points – like the skin of a bat or dragon wing, a sail in the wind, a fish fin or a leaf. Unlike a flat `extrude` it is curved:
+
+```clay
+membrane depth 0.012 sag 0.05 color #6e2424
+  point 0 0.15 0
+  point 0.5 0.3 0 0        // 4th value: how far the edge to the next point curves in (0 – 0.9)
+  point 1.7 0.1 0 0.22
+  point 1.5 -0.5 0 0.28
+  point 1.15 -0.9 0 0.3
+  point 0.6 -1.0 0 0.22
+  point 0 -0.75 0 0
+end
+```
+
+- The points go around the outline, in 3D (x y z), so the skin can follow bones that are not in one plane.
+- `sag` – how far the middle bulges out (like a soap film pushed by air), in meters; negative bulges to the other side.
+- `scallop` – how far all edges curve in between the points (0 = straight). A 4th value on a point sets it just for the edge from that point to the next: 0 along a bone, 0.2–0.3 between finger tips.
+- `depth` – thickness (0.02). The skin is closed, so it can be 3D-printed.
+- Put the bones (`limb`) along the edges, a membrane can't be inside `smooth`.
+
+### `displace` – real bumps in the surface
+
+`texture` only paints a pattern. `displace` changes the shape itself, so scales, bumps and wrinkles catch the light and cast shadows. It goes on a `smooth` block: `displace height size pattern`.
+
+```clay
+smooth 0.08 detail 170 displace 0.018 0.11 scales texture scales 0.15
+  ellipsoid 0.44 0.5 0.75 at 0 1.2 0
+  limb from 0 1.1 -0.9 to 0.8 0.3 -3 radius 0.35 0.03
+end
+```
+
+| Pattern | Looks like |
+|---|---|
+| `noise` | soft bumps – skin, rock, clay, snow |
+| `scales` | raised cells with grooves – dragons, reptiles, fish, pine cones |
+| `wrinkles` | ridges – elephant skin, old faces, fabric folds |
+| `bark` | long cracks – tree trunks, wood |
+
+- The height is in meters: about a tenth of the size looks natural (`displace 0.01 0.1`).
+- The bumps can't be smaller than the grid of the smooth block: raise `detail` (up to 200) for small scales, or combine with `texture` for the finest pattern.
 
 ### `scatter` – many copies on a surface
 
@@ -925,6 +978,7 @@ Clay also understands German. Both can be mixed freely.
 | `bend twist taper section rect` | `biege verdrehe verjüngen querschnitt rechteck` |
 | `on offset aim align ground limb` | `auf abstand ziel ausrichtung boden glied` |
 | `scatter along bevel shell subdivide` | `verteile entlang fase hohl unterteile` |
+| `membrane displace wide` | `membran (haut, flughaut) relief breit` |
 | `param use` | `regler nimm` |
 | `and or not` | `und oder nicht` |
 

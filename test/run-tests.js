@@ -547,6 +547,23 @@ check('values by name after at', () => {
   assert(r.nodes[0].position[0] === 1, 'at');
   expectError('flower at 1 0 0 hight 2', 1, 'Did you mean');
 });
+check('membrane, displace and wide limbs', () => {
+  const [m] = Clay.run('membrane sag 0.1 scallop 0.2\n  point 0 0 0\n  point 1 0 0\n  point 1 1 0 0\n  point 0 1 0\nend').nodes;
+  assert(m.shape === 'membrane' && m.points.length === 4 && m.dims.sag === 0.1, JSON.stringify(m.dims));
+  const mesh = Clay.geom.membraneMesh(m);
+  assert(mesh.idx.length > 300 && mesh.idx.every((i) => i < mesh.pos.length / 3), 'mesh');
+  assert(Math.abs(Clay.geom.sdfNode(m, [0.5, 0.5, 0.1])) < 0.02, 'the middle bulges by sag');
+  expectError('membrane\n  point 0 0 0\n  point 1 0 0\nend', 1, 'at least 3');
+  expectError('smooth\n  membrane\n    point 0 0 0\n    point 1 0 0\n    point 0 1 0\n  end\nend', 1, "can't be inside");
+  const [s] = Clay.run('smooth 0.05 displace 0.01 0.1 scales\n  sphere 1\nend').nodes;
+  assert(s.displace && s.displace.pattern === 'scales', 'displace');
+  expectError('smooth 0.05 displace 0.01 0.1 schupen\n  sphere 1\nend', 1, 'schuppen');
+  const [l] = Clay.run('limb from 0 0 0 to 1 0 0 radius 0.2 wide 2').nodes;
+  assert(l.wide && l.wide[0] === 2, 'wide');
+  assert(Math.abs(Clay.geom.sdfNode(l, [0.5, 0, 0.4])) < 1e-6 && Math.abs(Clay.geom.sdfNode(l, [0.5, 0.2, 0])) < 1e-6, 'oval cross-section');
+  assert(Clay.geom.sdfNode(l, [1.5, 0, 0]) > 0.2, 'ends are closed');
+  assert(Clay.run('sweep from 0 0 0 to 1 0 0 radius 0.1').nodes[0].limb, 'sweep = limb');
+});
 check('limb from point to point', () => {
   const n = firstShape('limb from 0 1 0 to 0 0.5 0.1 to 0 0 0.2 radius 0.12 0.06 color red');
   assert(n.shape === 'pipe' && n.points.length === 3 && n.points[0][3] === 0.12 && n.points[2][3] === 0.06, JSON.stringify(n.points));

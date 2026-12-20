@@ -210,6 +210,14 @@ function makeGeometry(n) {
     }
     case 'pipe': return pipeGeometry(n);
     case 'loft': return loftGeometry(n);
+    case 'membrane': {
+      const m = Clay.geom.membraneMesh(n);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
+      g.setIndex(m.idx);
+      g.computeVertexNormals();
+      return g;
+    }
   }
   throw new Error('Unknown shape ' + n.shape);
 }
@@ -701,6 +709,13 @@ function pipeGeometry(n) {
     return sizes[i] + (sizes[i + 1] - sizes[i]) * (f - i);
   };
   const facing = d.facing ? new THREE.Vector3(...d.facing).normalize() : null;
+  // Oval limbs: "wide" times as wide sideways as high
+  const wideAt = (t) => {
+    if (!n.wide) return 1;
+    const f = t * (pts.length - 1);
+    const i = Math.min(pts.length - 2, Math.floor(f));
+    return n.wide[i] + (n.wide[i + 1] - n.wide[i]) * (f - i);
+  };
   // Cross-section: list of [x, y] around the center, plus normals
   let ring;
   if (flat) {
@@ -732,12 +747,13 @@ function pipeGeometry(n) {
     B.crossVectors(T, N).normalize();
     const s = sizeAt(t);
     // flat: width along B, thickness along N (the side that faces "facing")
-    const sx = flat ? s : s * 2, sy = flat ? flat[1] * (s / base) : s * 2;
+    const sx = flat ? s : s * 2 * wideAt(t), sy = flat ? flat[1] * (s / base) : s * 2;
     centers.push([P.clone(), N.clone(), B.clone(), T.clone()]);
     axes.push([sx, sy]);
+    const ex = flat ? 1 : sy, ey = flat ? 1 : sx;
     for (const [x, y, nx, ny] of ring) {
       pos.push(P.x + B.x * x * sx + N.x * y * sy, P.y + B.y * x * sx + N.y * y * sy, P.z + B.z * x * sx + N.z * y * sy);
-      const vx = B.x * nx + N.x * ny, vy = B.y * nx + N.y * ny, vz = B.z * nx + N.z * ny;
+      const vx = B.x * nx * ex + N.x * ny * ey, vy = B.y * nx * ex + N.y * ny * ey, vz = B.z * nx * ex + N.z * ny * ey;
       const l = Math.hypot(vx, vy, vz) || 1;
       nor.push(vx / l, vy / l, vz / l);
     }
@@ -820,7 +836,7 @@ function smoothGeometry(n) {
     box.expandByPoint(new THREE.Vector3(st.box[0], st.box[1], st.box[2]));
     box.expandByPoint(new THREE.Vector3(st.box[3], st.box[4], st.box[5]));
   }
-  box.expandByScalar(n.k + box.getSize(new THREE.Vector3()).length() * 0.02);
+  box.expandByScalar(n.k + (n.displace ? n.displace.amount : 0) + box.getSize(new THREE.Vector3()).length() * 0.02);
   const size = box.getSize(new THREE.Vector3());
   const cell = Math.max(size.x, size.y, size.z) / n.detail;
   band = cell * 3;

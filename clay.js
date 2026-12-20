@@ -29,7 +29,7 @@
   // Lines that start with one of these open a "deform" block
   const DEFORM_WORDS = ['bend', 'twist', 'taper'];
   // Shapes from points (block with "point" lines)
-  const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3 };
+  const POINT_SHAPES = { lathe: 2, extrude: 2, pipe: 3, membrane: 3 };
   // Combining shapes (boolean)
   const CSG_WORDS = ['union', 'subtract', 'intersect'];
   const BLOCK_WORDS = ['repeat', 'group', 'define', 'if', 'else', 'end', 'mirror', 'array', 'joint', 'smooth', 'sculpt', 'deform', 'loft', 'section',
@@ -44,7 +44,7 @@
     tube: [1, 1], top: [1, 1], segments: [1, 1], round: [1, 1],
     color: [1, 3], material: [1, 1], opacity: [1, 1], texture: [1, 3],
     name: [1, 1], align: [1, 1], aim: [1, 3], on: [1, 1], offset: [1, 1],
-    profile: [2, 2], facing: [1, 3], detail: [1, 1], caps: [0, 1], along: [3, 3], crease: [0, 1],
+    profile: [2, 2], facing: [1, 3], sag: [1, 1], scallop: [1, 1], detail: [1, 1], caps: [0, 1], along: [3, 3], crease: [0, 1],
     bend: [1, 1], twist: [1, 1], taper: [1, 1],
   };
   // Properties whose value is a word or text, not a number
@@ -58,6 +58,7 @@
     lathe: ['segments'],
     extrude: ['depth', 'round'],
     pipe: ['radius', 'segments', 'profile', 'facing'],
+    membrane: ['depth', 'sag', 'scallop'],
     loft: ['segments', 'caps', 'round'],
     cube: ['width', 'height', 'depth', 'round'],
     box: ['width', 'height', 'depth', 'round'],
@@ -85,6 +86,7 @@
     lathe: { segments: 48 },
     extrude: { depth: 0.5 },
     pipe: { radius: 0.1 },
+    membrane: { depth: 0.02 },
     loft: { segments: 48, caps: 1 },
   };
 
@@ -102,7 +104,7 @@
     setze: 'let', var: 'let', wiederhole: 'repeat', als: 'as', mal: 'times',
     gruppe: 'group', definiere: 'define', wenn: 'if', sonst: 'else', ende: 'end', zufallssaat: 'seed',
     rund: 'round', rundung: 'round', schrift: 'text',
-    drehform: 'lathe', vase: 'lathe', profil: 'extrude', rohr: 'pipe', schlauch: 'pipe', punkt: 'point',
+    drehform: 'lathe', vase: 'lathe', profil: 'extrude', rohr: 'pipe', schlauch: 'pipe', membran: 'membrane', haut: 'membrane', flughaut: 'membrane', sweep: 'limb', punkt: 'point',
     vereine: 'union', plus: 'union', abziehen: 'subtract', minus: 'subtract', schneide: 'intersect',
     schnitt: 'intersect', spiegle: 'mirror', spiegel: 'mirror', spiegeln: 'mirror',
     reihe: 'array', kopien: 'array', funktion: 'fn', function: 'fn', von: 'from', bis: 'to', schritt: 'step', glied: 'limb', ellipsoid: 'ellipsoid', ellipsoide: 'ellipsoid',
@@ -1238,6 +1240,150 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
     return Math.hypot(wx - ex * t, wy - ey * t, wz - ez * t) - (ra + (rb - ra) * t);
   }
 
+  // A limb piece with an oval cross-section: "wide" times as wide (sideways) as high
+  function sdWideSegment(p, a, b, ra, rb, wa, wb) {
+    const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const w = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    const ee = dot3(e, e) || 1;
+    const t = Math.max(0, Math.min(1, dot3(w, e) / ee));
+    const q = [w[0] - e[0] * t, w[1] - e[1] * t, w[2] - e[2] * t];
+    const T = unit(e) || [0, 0, 1];
+    const up = Math.abs(T[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0];
+    const k = dot3(up, T);
+    const N = unit([up[0] - T[0] * k, up[1] - T[1] * k, up[2] - T[2] * k]);
+    const B = [T[1] * N[2] - T[2] * N[1], T[2] * N[0] - T[0] * N[2], T[0] * N[1] - T[1] * N[0]];
+    const r = ra + (rb - ra) * t, wr = r * (wa + (wb - wa) * t);
+    // past the ends (t clamped) q also points along the limb: round ends like half an ellipsoid
+    const u = dot3(q, N) / r, v = dot3(q, B) / wr, along = dot3(q, T) / r;
+    return (Math.hypot(u, v, along) - 1) * Math.min(r, wr);
+  }
+
+  // --- membrane: a curved skin stretched between points (wings, sails, fins, leaves) ---
+  // Each edge between two points can curve inwards ("scallop", like between the fingers of a wing),
+  // the middle bulges out by "sag". Built as a closed slab "depth" thick.
+  function membraneMesh(n, U = 16, V = 12) {
+    const pts = n.points, d = n.dims;
+    const m = pts.length;
+    const c = [0, 1, 2].map((a) => pts.reduce((s, q) => s + q[a], 0) / m);
+    // Newell normal of the outline
+    let nn = [0, 0, 0];
+    for (let i = 0; i < m; i++) {
+      const a = pts[i], b = pts[(i + 1) % m];
+      nn[0] += (a[1] - b[1]) * (a[2] + b[2]); nn[1] += (a[2] - b[2]) * (a[0] + b[0]); nn[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    nn = unit(nn) || [0, 0, 1];
+    const sag = d.sag || 0, half = (d.depth || 0.02) / 2;
+    const scal = (i) => (pts[i].length > 3 ? pts[i][3] : d.scallop || 0);
+    const rim = [];
+    for (let i = 0; i < m; i++) {
+      const a = pts[i], b = pts[(i + 1) % m], s = scal(i);
+      for (let k = 0; k < U; k++) {
+        const u = k / U, bow = s * Math.sin(Math.PI * u);
+        const e = [0, 1, 2].map((ax) => a[ax] + (b[ax] - a[ax]) * u);
+        rim.push(e.map((v, ax) => v + (c[ax] - v) * bow));
+      }
+    }
+    const R = rim.length;
+    // How far each point bulges: like a soap film pushed by air (0 at the edge, smooth inside).
+    // Solved on an even grid in the plane of the membrane, so corners make no creases.
+    const flat = (j, k) => { const v = j / V, e = rim[k % R]; return [0, 1, 2].map((ax) => c[ax] + (e[ax] - c[ax]) * v); };
+    const h = [];
+    for (let j = 0; j <= V; j++) h.push(new Float64Array(R));
+    if (sag) {
+      const e1 = unit(cross3(nn, Math.abs(nn[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+      const e2 = cross3(nn, e1);
+      const to2 = (q) => { const r = [q[0] - c[0], q[1] - c[1], q[2] - c[2]]; return [dot3(r, e1), dot3(r, e2)]; };
+      const poly = rim.map(to2);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of poly) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      const G = 64, cs = Math.max(x1 - x0, y1 - y0) / (G - 3) || 1;
+      x0 -= cs; y0 -= cs;
+      const inPoly = (x, y) => {
+        let ins = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [xi, yi] = poly[i], [xj, yj] = poly[j];
+          if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) ins = !ins;
+        }
+        return ins;
+      };
+      const mask = new Uint8Array(G * G), g = new Float64Array(G * G);
+      for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) mask[i + j * G] = inPoly(x0 + i * cs, y0 + j * cs) ? 1 : 0;
+      // over-relaxed Gauss-Seidel for  laplace(h) = -1
+      for (let it = 0; it < 350; it++) {
+        for (let j = 1; j < G - 1; j++) for (let i = 1; i < G - 1; i++) {
+          const id = i + j * G;
+          if (!mask[id]) continue;
+          const nv = (g[id - 1] + g[id + 1] + g[id - G] + g[id + G] + 1) / 4;
+          g[id] += 1.85 * (nv - g[id]);
+        }
+      }
+      const sample = (q) => {
+        const [x, y] = to2(q);
+        const fx = Math.max(0, Math.min(G - 1.001, (x - x0) / cs)), fy = Math.max(0, Math.min(G - 1.001, (y - y0) / cs));
+        const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, at = (a2, b2) => g[a2 + b2 * G];
+        return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
+      };
+      let top = 0;
+      for (let j = 0; j < V; j++) for (let k = 0; k < R; k++) { h[j][k] = sample(flat(j, k)); top = Math.max(top, h[j][k]); }
+      for (const row of h) for (let k = 0; k < R; k++) row[k] /= top || 1;
+    }
+    const mid = (j, k) => {
+      const v = j / V, e = rim[k % R], bulge = sag * h[j][k % R];
+      return [0, 1, 2].map((ax) => c[ax] + (e[ax] - c[ax]) * v + nn[ax] * bulge);
+    };
+    const pos = [], idx = [];
+    const add = (q, side) => { pos.push(q[0] + nn[0] * half * side, q[1] + nn[1] * half * side, q[2] + nn[2] * half * side); return pos.length / 3 - 1; };
+    const layer = (side) => {
+      const center = add(mid(0, 0), side);
+      const ids = [];
+      for (let j = 1; j <= V; j++) { const row = []; for (let k = 0; k < R; k++) row.push(add(mid(j, k), side)); ids.push(row); }
+      const tri = (a, b, cc) => (side > 0 ? idx.push(a, b, cc) : idx.push(a, cc, b));
+      for (let k = 0; k < R; k++) tri(center, ids[0][k], ids[0][(k + 1) % R]);
+      for (let j = 0; j < V - 1; j++) {
+        for (let k = 0; k < R; k++) {
+          const a = ids[j][k], b = ids[j][(k + 1) % R], e = ids[j + 1][k], f = ids[j + 1][(k + 1) % R];
+          tri(a, e, f); tri(a, f, b);
+        }
+      }
+      return ids[V - 1];
+    };
+    const top = layer(1), bottom = layer(-1);
+    // The thin band around the edge (own vertices, so the edge stays sharp)
+    for (let k = 0; k < R; k++) {
+      const k2 = (k + 1) % R;
+      const q = [top[k], top[k2], bottom[k], bottom[k2]].map((i) => add([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], 0));
+      idx.push(q[0], q[2], q[3], q[0], q[3], q[1]);
+    }
+    // Which way round the outline goes decides the side: keep the top facing +normal
+    return { pos, idx, normal: nn };
+  }
+  function sdTriangle(p, a, b, c) {
+    const ba = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], cb = [c[0] - b[0], c[1] - b[1], c[2] - b[2]], ac = [a[0] - c[0], a[1] - c[1], a[2] - c[2]];
+    const pa = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], pb = [p[0] - b[0], p[1] - b[1], p[2] - b[2]], pc = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+    const nor = [ba[1] * ac[2] - ba[2] * ac[1], ba[2] * ac[0] - ba[0] * ac[2], ba[0] * ac[1] - ba[1] * ac[0]];
+    const cr = (x, y) => [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    const sg = (x) => (x >= 0 ? 1 : -1);
+    const inside = sg(dot3(cr(ba, nor), pa)) + sg(dot3(cr(cb, nor), pb)) + sg(dot3(cr(ac, nor), pc)) < 2;
+    const seg = (e, q) => { const h = Math.max(0, Math.min(1, dot3(e, q) / (dot3(e, e) || 1))); return [e[0] * h - q[0], e[1] * h - q[1], e[2] * h - q[2]]; };
+    if (inside) return Math.sqrt(Math.min(dot3(seg(ba, pa), seg(ba, pa)), dot3(seg(cb, pb), seg(cb, pb)), dot3(seg(ac, pc), seg(ac, pc))));
+    const dn = dot3(nor, pa);
+    return Math.sqrt((dn * dn) / (dot3(nor, nor) || 1));
+  }
+  function sdMembrane(n, p) {
+    if (!n._sdfTris) {
+      const half = { ...n, dims: { ...n.dims, depth: 0 } };
+      const mm = membraneMesh(half, 4, 3);
+      const P = (i) => [mm.pos[i * 3], mm.pos[i * 3 + 1], mm.pos[i * 3 + 2]];
+      const tris = [];
+      const nTop = (mm.idx.length / 3) / 2 | 0;
+      for (let i = 0; i < nTop; i++) tris.push([P(mm.idx[i * 3]), P(mm.idx[i * 3 + 1]), P(mm.idx[i * 3 + 2])]);
+      Object.defineProperty(n, '_sdfTris', { value: tris, enumerable: false });
+    }
+    let best = Infinity;
+    for (const [a, b, c] of n._sdfTris) best = Math.min(best, sdTriangle(p, a, b, c));
+    return best - (n.dims.depth || 0.02) / 2;
+  }
+
   function sdShape(n, p) {
     const d = n.dims;
     const [x, y, z] = p;
@@ -1268,9 +1414,14 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
         if (d.profile) return sdFlatPipe(n, p);
         let best = Infinity;
         const r = (q) => (q.length > 3 && !n.dims.profile ? q[3] : d.radius);
+        if (n.wide) {
+          for (let i = 1; i < n.points.length; i++) best = Math.min(best, sdWideSegment(p, n.points[i - 1], n.points[i], r(n.points[i - 1]), r(n.points[i]), n.wide[i - 1], n.wide[i]));
+          return best;
+        }
         for (let i = 1; i < n.points.length; i++) best = Math.min(best, sdSegment(p, n.points[i - 1], n.points[i], r(n.points[i - 1]), r(n.points[i])));
         return best;
       }
+      case 'membrane': return sdMembrane(n, p);
       case 'loft': return loftField(n)(p);
     }
     return Math.hypot(x, y, z) - 0.5;
@@ -1754,6 +1905,7 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
     } : raw0;
     let d = raw(q);
     const color = fieldColor;
+    if (n.displace && Math.abs(d) < n.displace.amount * 2 + band + n.displace.size) d -= n.displace.amount * displacePattern(n.displace, q);
     if (n.blur > 0 && Math.abs(d) < n.blur * 0.75 + band) {
       // Averaging the distance around the point rounds all edges by about "blur"
       let sum = d;
@@ -1762,6 +1914,37 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
     }
     fieldColor = color;
     return d;
+  }
+
+  // --- displace: real bumps in the surface of a smooth block ------------------
+  //   smooth 0.05 displace 0.01 0.05 scales     (how high, how big, pattern)
+  const DISPLACE = { noise: 'noise', rauschen: 'noise', bumps: 'noise', beulen: 'noise', scales: 'scales', schuppen: 'scales', cells: 'scales',
+    wrinkles: 'wrinkles', falten: 'wrinkles', ridges: 'wrinkles', bark: 'bark', rinde: 'bark' };
+  const DISPLACE_NAMES = ['noise', 'scales', 'wrinkles', 'bark'];
+  function cells(x, y, z) {
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    let f1 = 9, f2 = 9;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+      const cx = xi + i, cy = yi + j, cz = zi + k;
+      const dx = cx + hash3(cx, cy, cz) - x, dy = cy + hash3(cy, cz, cx) - y, dz = cz + hash3(cz, cx, cy) - z;
+      const dd = dx * dx + dy * dy + dz * dz;
+      if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) f2 = dd;
+    }
+    return [Math.sqrt(f1), Math.sqrt(f2)];
+  }
+  function displacePattern(dp, q) {
+    const x = q[0] / dp.size, y = q[1] / dp.size, z = q[2] / dp.size;
+    switch (dp.pattern) {
+      case 'scales': {
+        // raised cells with grooves in between
+        const [f1, f2] = cells(x, y, z);
+        const e = Math.min(1, (f2 - f1) / 0.35);
+        return e * (2 - e) - 0.5;
+      }
+      case 'wrinkles': return 0.5 - Math.abs(noise(x, y * 3, z) * 2 - 1);
+      case 'bark': return 0.5 - Math.abs(noise(x * 3, y * 0.5, z * 3) * 2 - 1) - 0.3 * noise(x * 6, y * 2, z * 6);
+      default: return (noise(x, y, z) * 0.65 + noise(x * 2.1, y * 2.1, z * 2.1) * 0.35 - 0.5) * 2;
+    }
   }
 
   // --- Named parts and surfaces ------------------------------------------------
@@ -1949,7 +2132,7 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
     dragon: { doc: 'Realistic dragon with scaly skin, wings, curved horns, teeth, claws and a long tail, facing +z (about 5 long, 3 high). Colors: skin, belly, wing, horn, eye; wings = how far the wings are raised (0 = flat, 90 = straight up)', src: `
 define dragon size=1 skin="#2f5e34" belly="#c9b27a" wing="#6e2424" horn="#e8dcc0" eye="#ffb400" wings=45
   group scale size
-    smooth 0.08 detail 160 texture scales 0.15
+    smooth 0.08 detail 170 displace 0.018 0.11 scales texture scales 0.15
       // body: ribcage, chest, hips, belly
       sphere 1 at 0 1.18 0.2 scale 0.44 0.5 0.75 color skin
       sphere 1 at 0 1.22 0.7 scale 0.4 0.5 0.4 color skin
@@ -1967,7 +2150,7 @@ define dragon size=1 skin="#2f5e34" belly="#c9b27a" wing="#6e2424" horn="#e8dcc0
       limb from 0 2.6 1.85 to 0 2.53 2.3 radius 0.16 0.095 color skin
       limb from 0 2.42 1.72 to 0 2.38 2.22 radius 0.11 0.065 color belly
       // tail: long, thin at the end, swings to the side
-      limb from 0 1.15 -0.95 to 0.12 0.9 -1.7 to 0.45 0.55 -2.4 to 0.85 0.35 -3.0 to 1.0 0.3 -3.5 radius 0.36 0.03 color skin
+      limb from 0 1.15 -0.95 to 0.12 0.9 -1.7 to 0.45 0.55 -2.4 to 0.85 0.35 -3.0 to 1.0 0.3 -3.5 radius 0.36 0.03 wide 1.25 1.4 color skin
       mirror x
         // front leg: upper arm, forearm, foot
         limb from 0.33 1.15 0.75 to 0.4 0.68 0.86 radius 0.19 0.13 color skin
@@ -2007,18 +2190,15 @@ define dragon size=1 skin="#2f5e34" belly="#c9b27a" wing="#6e2424" horn="#e8dcc0
     mirror x
       group at 0.32 1.62 0.45 rotate 0 0 wings
         group rotate 90 0 0 scale 1.9
-          extrude depth 0.012 color wing
-            point 0 0.15
-            point 0.5 0.3
-            point 1.7 0.1
-            point 1.45 -0.15
-            point 1.5 -0.5
-            point 1.15 -0.5
-            point 1.15 -0.9
-            point 0.8 -0.62
-            point 0.6 -1.0
-            point 0.3 -0.6
-            point 0 -0.75
+          // the skin curves in between the finger tips and bulges a little
+          membrane depth 0.012 sag -0.03 color wing
+            point 0 0.15 0
+            point 0.5 0.3 0 0
+            point 1.7 0.1 0 0.22
+            point 1.5 -0.5 0 0.28
+            point 1.15 -0.9 0 0.3
+            point 0.6 -1.0 0 0.22
+            point 0 -0.75 0 0
           end
           limb from 0 0.15 0 to 0.5 0.3 0 to 1.7 0.1 0 radius 0.045 0.025 0.012 color skin
           repeat q in [[1.5, -0.5], [1.15, -0.9], [0.6, -1.0]]
@@ -2645,6 +2825,7 @@ end` },
 
   const LIMITS = { shapes: 20000, steps: 1000000, depth: 40 };
 
+  const hasMembrane = (nodes) => nodes.some((n) => n.shape === 'membrane' || (n.children && hasMembrane(n.children)));
   const hasSculta = (nodes) => nodes.some((n) => n.type === 'sculta' || (n.children && hasSculta(n.children)));
 
   function transformOf(props) {
@@ -3049,7 +3230,7 @@ end` },
           const props = readProps(s.words, 0, ctx.env, allowed);
           const c = child(ctx, { out: null, points: [], pointDim: POINT_SHAPES[s.shape], pointShape: s.shape });
           execBlock(s.body, c);
-          const need = s.shape === 'extrude' ? 3 : 2;
+          const need = s.shape === 'extrude' || s.shape === 'membrane' ? 3 : 2;
           if (c.points.length < need) {
             throw new ClayError(`"${s.shape}" needs at least ${need} points (point lines), but has ${c.points.length}.`);
           }
@@ -3059,6 +3240,11 @@ end` },
           countShape();
           const node = makeShape(s.shape, props, styleOf(ctx.style, props), s.line);
           node.points = c.points;
+          if (s.shape === 'membrane') {
+            node.dims.sag = props.sag ? props.sag[0] : 0;
+            node.dims.scallop = props.scallop ? props.scallop[0] : 0;
+            if (!(node.dims.scallop >= 0 && node.dims.scallop < 1)) throw new ClayError('"scallop" (how far the edges curve in) must be 0 to 0.9.');
+          }
           if (s.shape === 'pipe') {
             if (props.profile) {
               if (props.profile[0] <= 0 || props.profile[1] <= 0) throw new ClayError('Both "profile" values (width and thickness) must be greater than 0.');
@@ -3079,10 +3265,10 @@ end` },
           const w = s.words;
           const help = 'This is how limb works:  limb from 0 1 0 to 0 0.2 0.1 radius 0.15 0.08   (more points: … to x y z to x y z)';
           const isWord = (x, word) => kw(x) === word && !ctx.env.has(x);
-          const stop = (x) => (kw(x) in PROPS || kw(x) === 'from' || kw(x) === 'to') && !ctx.env.has(x);
+          const stop = (x) => (kw(x) in PROPS || ['from', 'to', 'wide', 'breit'].includes(kw(x))) && !ctx.env.has(x);
           let i = 0;
           const pts = [];
-          let radii = null;
+          let radii = null, wides = null;
           const readNums = () => {
             const vals = [];
             while (i < w.length && !stop(w[i])) {
@@ -3106,27 +3292,39 @@ end` },
               if (!radii.length) throw new ClayError('"radius" needs a value: one for all, two (start and end) or one per point.');
               continue;
             }
+            if (isWord(w[i], 'wide') || isWord(w[i], 'breit')) {
+              i++;
+              wides = readNums();
+              if (!wides.length) throw new ClayError('"wide" needs a value: how many times wider than high (1 = round, 1.5 = oval), one for all, two or one per point.');
+              continue;
+            }
             break;
           }
           if (pts.length < 2) throw new ClayError(help);
           radii = radii || [0.1];
           if (radii.some((r) => !(r > 0))) throw new ClayError('Every radius of a limb must be greater than 0.');
-          let rs;
-          if (radii.length === 1) rs = pts.map(() => radii[0]);
-          else if (radii.length === pts.length) rs = radii;
-          else if (radii.length === 2) {
-            // start and end: in between it changes with the distance along the limb
-            const len = [0];
-            for (let k = 1; k < pts.length; k++) len.push(len[k - 1] + Math.hypot(...[0, 1, 2].map((a) => pts[k][a] - pts[k - 1][a])));
-            const total = len[len.length - 1] || 1;
-            rs = len.map((l) => radii[0] + (radii[1] - radii[0]) * (l / total));
-          } else throw new ClayError(`A limb with ${pts.length} points takes 1, 2 or ${pts.length} radius values, not ${radii.length}.`);
+          const spread = (vals, what) => {
+            if (vals.length === 1) return pts.map(() => vals[0]);
+            if (vals.length === pts.length) return vals;
+            if (vals.length === 2) {
+              // start and end: in between it changes with the distance along the limb
+              const len = [0];
+              for (let k = 1; k < pts.length; k++) len.push(len[k - 1] + Math.hypot(...[0, 1, 2].map((a) => pts[k][a] - pts[k - 1][a])));
+              const total = len[len.length - 1] || 1;
+              return len.map((l) => vals[0] + (vals[1] - vals[0]) * (l / total));
+            }
+            throw new ClayError(`A limb with ${pts.length} points takes 1, 2 or ${pts.length} ${what} values, not ${vals.length}.`);
+          };
+          const rs = spread(radii, 'radius');
+          const ws = wides && spread(wides, 'wide');
+          if (ws && ws.some((v) => !(v > 0))) throw new ClayError('Every "wide" value must be greater than 0 (1 = round).');
           const props = readProps(w, i, ctx.env, [...GROUP_PROPS, 'segments']);
           countShape();
           const node = makeShape('pipe', props, styleOf(ctx.style, props), s.line);
           node.dims.radius = rs[0];
           node.points = pts.map((pt, k) => [pt[0], pt[1], pt[2], rs[k]]);
           node.limb = true;
+          if (ws && ws.some((v) => v !== 1)) { node.wide = ws; node.dims.facing = [0, 1, 0]; }
           place(node, props);
           push(ctx, node);
           return;
@@ -3138,7 +3336,7 @@ end` },
           return;
         }
         case 'point': {
-          if (!ctx.points) throw new ClayError('"point" only works inside lathe, extrude or pipe.');
+          if (!ctx.points) throw new ClayError('"point" only works inside lathe, extrude, pipe or membrane.');
           const vals = [];
           if (s.words.length === 1) {
             // point curve(path, 40)  adds all points of a list
@@ -3157,8 +3355,9 @@ end` },
             const v = evalExpr(w, ctx.env);
             if (Array.isArray(v)) vals.push(...v.map(num)); else vals.push(num(v));
           }
-          if (ctx.pointShape === 'pipe' && vals.length === 4) {
-            if (vals[3] <= 0) throw new ClayError('The radius of a point must be greater than 0.');
+          if ((ctx.pointShape === 'pipe' || ctx.pointShape === 'membrane') && vals.length === 4) {
+            if (ctx.pointShape === 'membrane' && !(vals[3] >= 0 && vals[3] < 1)) throw new ClayError('The 4th value of a membrane point (how far the edge to the next point curves in) must be 0 to 0.9.');
+            if (ctx.pointShape === 'pipe' && vals[3] <= 0) throw new ClayError('The radius of a point must be greater than 0.');
             ctx.points.push(vals);
             return;
           }
@@ -3252,9 +3451,29 @@ end` },
           const word = s.sculpt ? 'sculpt' : 'smooth';
           const amount = s.amount === null ? (s.sculpt ? 0.03 : 0.1) : num(evalExpr(s.amount, ctx.env));
           if (amount < 0) throw new ClayError(`How soft? The value after "${word}" must be 0 or more, e.g.  ${word} 0.1`);
-          const props = readProps(s.words, 0, ctx.env, [...GROUP_PROPS, 'detail']);
+          // displace amount size [pattern]
+          let words = s.words, displace = null;
+          const di = words.findIndex((x) => ['displace', 'verschiebe', 'relief'].includes(String(x).toLowerCase()) && !ctx.env.has(x));
+          if (di >= 0) {
+            const help = 'This is how displace works:  smooth 0.05 displace 0.01 0.05 scales   (height, size of the bumps, pattern: ' + DISPLACE_NAMES.join(', ') + ')';
+            const a = words[di + 1], b = words[di + 2];
+            if (a === undefined || b === undefined || kw(a) in PROPS || kw(b) in PROPS) throw new ClayError(help);
+            displace = { amount: num(evalExpr(a, ctx.env)), size: num(evalExpr(b, ctx.env)), pattern: 'noise' };
+            if (!(displace.size > 0)) throw new ClayError('The size of the bumps (2nd value after displace) must be greater than 0. ' + help);
+            let used = 3;
+            const pw = words[di + 3];
+            if (pw !== undefined && !(kw(pw) in PROPS) && !ctx.env.has(pw)) {
+              const pat = DISPLACE[String(pw).toLowerCase()];
+              if (!pat) throw new ClayError(`There is no displace pattern "${pw}". Patterns: ${DISPLACE_NAMES.join(', ')}.${suggest(String(pw).toLowerCase(), Object.keys(DISPLACE))}`);
+              displace.pattern = pat;
+              used = 4;
+            }
+            words = [...words.slice(0, di), ...words.slice(di + used)];
+          }
+          const props = readProps(words, 0, ctx.env, [...GROUP_PROPS, 'detail']);
           const style = styleOf(ctx.style, props);
           const node = Object.assign({ type: 'smooth', k: amount, children: [], line: s.line }, transformOf(props));
+          if (displace) node.displace = displace;
           node.detail = props.detail ? Math.max(16, Math.min(200, Math.round(props.detail[0]))) : s.sculpt ? 100 : 72;
           if (s.sculpt) {
             node.sculpt = true;
@@ -3279,6 +3498,7 @@ end` },
           execBlock(s.body, child(ctx, { style, out: node.children, mat: frameOf(ctx, node) }));
           if (!node.children.length) throw new ClayError('"smooth" needs at least one shape inside.');
           if (hasSculta(node.children)) throw new ClayError(`A sculta part can't be inside "${s.op || 'smooth'}". Put it next to the block, or use subtract / union.`);
+          if (hasMembrane(node.children)) throw new ClayError(`A membrane can't be inside "${s.op || 'smooth'}". Put it after the smooth block (it is already curved and smooth).`);
           push(ctx, node);
           return;
         }
@@ -3676,7 +3896,7 @@ end` },
   const Clay = {
     run, parse, ClayError, commentIndex, opensBlock, kw, lineProp, SHAPE_PROPS, autoClose, LIBRARY,
     // For the editor: distance fields for "smooth" blocks
-    geom: { Mat, sdfNode, sminK, smoothField, loftRings, loftField, loftTriangles, color: () => fieldColor },
+    geom: { Mat, sdfNode, sminK, smoothField, membraneMesh, loftRings, loftField, loftTriangles, color: () => fieldColor },
     SHAPES, POINT_SHAPES, CSG_WORDS, PROPS, MATERIALS, TEXTURES, TEXTURE_LIST, BRUSH_NAMES, setPhotoTextures,
     photoTextures: () => [...PHOTO_TEXTURES.keys()], FUNCS: Object.keys(FUNCS),
     BLOCK_WORDS, STATEMENT_WORDS, HELPER_WORDS, ALIASES, MATERIAL_ALIASES, COLOR_ALIASES,
