@@ -25,8 +25,8 @@ Under **[Releases](../../releases)** there are two files:
 
 | File | What |
 |---|---|
-| `ClayStudio-Setup-1.0.3.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
-| `ClayStudio-1.0.3-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
+| `ClayStudio-Setup-1.1.4.exe` | **Installer** – adds ClayStudio to the Start menu and desktop. `.clay` files then open with a double-click. |
+| `ClayStudio-1.1.4-portable.exe` | No installation – just run it, e.g. from a USB stick. It unpacks briefly on startup (with a splash image). |
 
 On first launch Windows may show "Windows protected your PC" because the app isn't signed. Click **More info → Run anyway**.
 
@@ -52,6 +52,10 @@ On first launch Windows may show "Windows protected your PC" because the app isn
 - **Sliders:** `param height 3 from 1 to 8` – drag to try sizes live
 - **Modifiers:** `bevel` (round edges, also after cuts), `shell` (hollow), `subdivide` (smooth like Blender)
 - **Fast:** identical shapes are drawn as instances – 10,000 trees stay smooth
+
+**Watertight cuts (1.1.4):**
+- `subtract`, `union` and `intersect` now give closed, printable shapes
+- Lamps inside `smooth`, `subtract` or `bevel` keep shining; clear error for `on` / `onto` a lamp
 
 **Shorter code, animals in one line (1.1.3):**
 - Realistic things in one line: `dragon`, `horse`, `dog`, `cat`, `bird`, `fish`, `snake`, `spider`, `person`, `car`, `airplane`, `boat`, `flower`, `cactus` (`dragon skin red wings 80 at 3 0 0`), `animal` for any other four-legged animal
