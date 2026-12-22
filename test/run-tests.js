@@ -606,5 +606,13 @@ check('limb from point to point', () => {
   expectError('limb from 0 0 0 to 1 1 radius 1', 1, '3 numbers');
 });
 
+check('a light can not carry parts', () => {
+  expectError('light at 0 2 0 name "lampe"\nsphere 0.2 on "lampe"', 2, 'no surface');
+});
+check('cut shapes are watertight', () => {
+  const r = require('child_process').spawnSync(process.execPath, [require('path').join(__dirname, 'repair-test.mjs')], { encoding: 'utf8' });
+  assert(r.status === 0, r.stderr.slice(-600));
+});
+
 console.log(failed ? `\n${failed} test(s) failed` : '\nAll tests passed');
 process.exit(failed ? 1 : 0);

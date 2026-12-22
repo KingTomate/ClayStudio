@@ -549,6 +549,7 @@ function mirroredCopy(inner, sx, sy, sz) {
 
 const evaluator = new Evaluator();
 evaluator.useGroups = true;
+evaluator.useCDTClipping = true;
 evaluator.attributes = ['position', 'normal'];
 const CSG_OPS = { union: ADDITION, subtract: SUBTRACTION, intersect: INTERSECTION };
 
@@ -1478,7 +1479,7 @@ function buildSculta(n) {
   obj.name = n.label || 'sculta';
   for (const p of e.parts) {
     const own = n.color == null;
-    const mat = makeMaterial(own ? p.color : n.color, own && n.material === 'normal' ? p.kind : n.material,
+    const mat = makeMaterial(own ? p.color : n.color, own ? String(n.material).replace(/^normal/, p.kind) : n.material,
       Math.min(p.opacity, n.opacity), false, n.texture || null);
     const mesh = setupMesh(new THREE.Mesh(p.geometry, mat), !String(n.material).startsWith('glow'));
     mesh.userData.cached = true;
@@ -1494,6 +1495,15 @@ function buildSculta(n) {
 // after a rebuild.
 let buildingMap = new Map();
 let objByPath = new Map();
+
+// The lamps of a block that is built as one mesh (smooth, subtract, bevel …),
+// with the groups and mirrors around them
+function lampsOf(n) {
+  if (n.type === 'light') return n;
+  const children = (n.children || []).map(lampsOf).filter(Boolean);
+  if (!children.length) return null;
+  return { ...n, type: n.type === 'mirror' ? 'mirror' : 'group', children };
+}
 
 function buildNode(n, path) {
   const sub = (i) => (path == null ? null : `${path}/${i}`);
@@ -1548,6 +1558,11 @@ function buildNode(n, path) {
     obj.userData.cached = true;
     obj.name = n.shape;
     setupMesh(obj, !String(n.material).startsWith('glow') && n.opacity > 0.3);
+  }
+  // lamps inside a block that became one mesh keep shining
+  if (['smooth', 'deform', 'subdivide', 'csg'].includes(n.type)) {
+    const lamps = lampsOf(n);
+    if (lamps) obj.add(buildNode({ ...lamps, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, null));
   }
   obj.position.fromArray(n.position);
   obj.rotation.set(n.rotation[0] * DEG, n.rotation[1] * DEG, n.rotation[2] * DEG);
@@ -2804,7 +2819,7 @@ function renderProps() {
     html += '<div class="prop-group">Appearance</div>';
     html += `<div class="prop-row"><label>Color</label><input type="color" data-color value="${cssHex(n.color)}" ${dis('color')}></div>`;
     html += `<div class="prop-row"><label>Material</label><select data-material ${dis('material')}>`
-      + Clay.MATERIALS.map((m) => `<option value="${m}"${m === n.material ? ' selected' : ''}>${MATERIAL_NAMES[m] || m}</option>`).join('')
+      + Clay.MATERIALS.map((m) => `<option value="${m}"${m === String(n.material).split('|')[0] ? ' selected' : ''}>${MATERIAL_NAMES[m] || m}</option>`).join('')
       + '</select></div>';
     html += `<div class="prop-row"><label>Opacity</label><input type="number" min="0" max="1" step="0.1" data-dim="opacity" value="${fmt(n.opacity)}" ${dis('opacity')}></div>`;
   }

@@ -161,6 +161,8 @@ export function fixTJunctions(geo, maxPass = 8) {
   if (shortFixed) { g = shortFixed; changed = true; }
   const clean = removeDoubleFaces(g);
   if (clean) { g = clean; changed = true; }
+  const fins = removeFins(g);
+  if (fins) { g = fins; changed = true; }
   const filled = fillSmallHoles(g);
   if (filled) { g = filled; changed = true; }
   return changed ? g : geo;
@@ -254,8 +256,46 @@ function removeDoubleFaces(g) {
   return ng;
 }
 
+// A fin: a face with one edge used by three faces and another used by no other face.
+// It sticks out of the surface; without it the edges match again.
+function removeFins(g) {
+  const P = g.attributes.position.array;
+  const n = P.length / 3;
+  const ids = weld(P, weldStep(diagonal(P)));
+  const cnt = new Map();
+  const real = (t) => ids[t] !== ids[t + 1] && ids[t + 1] !== ids[t + 2] && ids[t] !== ids[t + 2];
+  const keys = (t) => [edgeKey(ids[t], ids[t + 1]), edgeKey(ids[t + 1], ids[t + 2]), edgeKey(ids[t + 2], ids[t])];
+  for (let t = 0; t < n; t += 3) if (real(t)) for (const k of keys(t)) cnt.set(k, (cnt.get(k) || 0) + 1);
+  const drop = new Uint8Array(n / 3);
+  let found = false;
+  for (let t = 0; t < n; t += 3) {
+    if (!real(t)) continue;
+    const k = keys(t);
+    if (!k.some((x) => cnt.get(x) > 2) || !k.some((x) => cnt.get(x) === 1)) continue;
+    drop[t / 3] = 1; found = true;
+    for (const x of k) cnt.set(x, cnt.get(x) - 1);
+  }
+  if (!found) return null;
+  const names = Object.keys(g.attributes);
+  const out = names.map(() => []);
+  const groups = g.groups.length ? g.groups : [{ start: 0, count: n, materialIndex: 0 }];
+  const ng = new THREE.BufferGeometry();
+  let written = 0;
+  for (const gr of groups) {
+    const start = written;
+    for (let t = gr.start; t < Math.min(n, gr.start + gr.count); t += 3) {
+      if (drop[t / 3]) continue;
+      for (let i = t; i < t + 3; i++) names.forEach((nm, k) => { const at = g.attributes[nm], s = at.itemSize; for (let c = 0; c < s; c++) out[k].push(at.array[i * s + c]); });
+      written += 3;
+    }
+    if (g.groups.length) ng.addGroup(start, written - start, gr.materialIndex);
+  }
+  names.forEach((nm, k) => ng.setAttribute(nm, new THREE.Float32BufferAttribute(out[k], g.attributes[nm].itemSize)));
+  return ng;
+}
+
 // Tiny holes that are left (slivers, rounding): fill each loop of open edges with triangles
-function fillSmallHoles(g, maxLoop = 12) {
+function fillSmallHoles(g, maxLoop = 400) {
   const P = g.attributes.position.array;
   const n = P.length / 3;
   // the same welding as the check (0.1 mm), so only holes that really stay open are filled
@@ -329,7 +369,7 @@ export function splitNonManifold(geo) {
   }
   let bad = false;
   for (const f of faces.values()) if (f.length > 2) { bad = true; break; }
-  if (!bad) return geo;
+  if (!bad) return fillSmallHoles(geo.toNonIndexed()) || geo;
   // faces around every vertex
   const around = new Map();
   for (let t = 0; t < T; t++) for (let e = 0; e < 3; e++) {

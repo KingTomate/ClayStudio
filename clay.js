@@ -1977,6 +1977,8 @@ const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)|"([^"]*)"|(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F
 
   // Distance and normal in world coordinates for a registered part
   function worldField(entry) {
+    // a lamp or an empty group has no surface to put things on
+    if (!Number.isFinite(sdfNode(entry.node, [0, 0, 0]))) throw new ClayError(`"${entry.node.label}" has no surface (a light or an empty part), so nothing can be placed on it.`);
     const inv = entry.parentInv || (entry.parentInv = Mat.invert(entry.parentMat));
     const sc = Math.cbrt(Math.abs(
       entry.parentMat[0] * (entry.parentMat[5] * entry.parentMat[10] - entry.parentMat[9] * entry.parentMat[6])
